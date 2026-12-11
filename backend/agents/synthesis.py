@@ -74,6 +74,7 @@ JSON 字段（如 `recommended_strategy`、`pit_window`）的值文本部分也�
 {
   "recommended_strategy": "中性胎(MEDIUM)起步，第22圈进站换硬胎(HARD)，一停到底",
   "pit_window": "第20-26圈",
+  "weather_assessment": "天气对策略的影响（1-2句）：例如\"练习赛无降雨、赛道温度52°C，轮胎热退化偏快，硬胎一停更稳；无需备半雨胎\"",
   "predicted_position": "P1",
   "predicted_total_time": "1:42:15",
   "key_assumptions": [
@@ -98,6 +99,9 @@ JSON 字段（如 `recommended_strategy`、`pit_window`）的值文本部分也�
 - 明确区分"事实"和"假设"
 - 给出置信度，过低时应建议获取更多数据
 - 策略必须可执行，不能说"根据情况灵活调整"
+- **weather_assessment 必填**：概括 race_context 的天气评估，并说明它对本次策略的影响
+  （配方选择、进站时机、是否需要雨战备选）。上游没有天气数据时，写明"无天气数据"并说明
+  你采用的假设，**不要编造**气温、降雨等未提供的数值
 - **所有中文输出，外语只用作括号补充**
 """
 

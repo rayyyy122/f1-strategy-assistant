@@ -1,0 +1,269 @@
+{
+  "_fixture_note": "手工构造的验证样例：预埋 5 处缺陷用于验证规则触发，数值不代表 2024 Spa 真实数据",
+  "trace_id": "fixture_spa_2024_planted_defects",
+  "timestamp": "2026-12-10T10:30:00",
+  "mode": "pre_race",
+  "season": 2024,
+  "round": 14,
+  "prompt": "分析 2024 比利时大奖赛 Mercedes 车队 George Russell 的轮胎策略",
+  "state": {
+    "season": 2024,
+    "round": 14,
+    "team": "Mercedes",
+    "driver": "George Russell",
+    "prompt": "分析 2024 比利时大奖赛 Mercedes 车队 George Russell 的轮胎策略",
+    "race_data": {
+      "circuit": {
+        "circuitName": "Circuit de Spa-Francorchamps",
+        "Location": {
+          "locality": "Spa",
+          "country": "Belgium"
+        }
+      },
+      "weather": {
+        "FP1": {
+          "air_temp": 16.2,
+          "track_temp": 22.4,
+          "humidity": 78,
+          "rainfall": false,
+          "wind_speed": 11.5
+        },
+        "FP2": {
+          "air_temp": 14.8,
+          "track_temp": 18.9,
+          "humidity": 92,
+          "rainfall": true,
+          "wind_speed": 14.2
+        },
+        "FP3": {
+          "air_temp": 15.1,
+          "track_temp": 19.6,
+          "humidity": 89,
+          "rainfall": true,
+          "wind_speed": 12.8
+        }
+      },
+      "qualifying": [
+        {
+          "position": "1",
+          "Driver": {
+            "givenName": "Max",
+            "familyName": "Verstappen"
+          },
+          "Constructor": {
+            "name": "Red Bull Racing"
+          },
+          "Q1": "1:54.219",
+          "Q2": "1:53.159",
+          "Q3": "1:53.159"
+        },
+        {
+          "position": "2",
+          "Driver": {
+            "givenName": "George",
+            "familyName": "Russell"
+          },
+          "Constructor": {
+            "name": "Mercedes"
+          },
+          "Q1": "1:54.787",
+          "Q2": "1:53.971",
+          "Q3": "1:53.753"
+        },
+        {
+          "position": "3",
+          "Driver": {
+            "givenName": "Lewis",
+            "familyName": "Hamilton"
+          },
+          "Constructor": {
+            "name": "Mercedes"
+          },
+          "Q1": "1:55.115",
+          "Q2": "1:54.009",
+          "Q3": "1:53.835"
+        },
+        {
+          "position": "4",
+          "Driver": {
+            "givenName": "Lando",
+            "familyName": "Norris"
+          },
+          "Constructor": {
+            "name": "McLaren"
+          },
+          "Q1": "1:55.321",
+          "Q2": "1:54.201",
+          "Q3": "1:54.012"
+        },
+        {
+          "position": "5",
+          "Driver": {
+            "givenName": "Oscar",
+            "familyName": "Piastri"
+          },
+          "Constructor": {
+            "name": "McLaren"
+          },
+          "Q1": "1:55.402",
+          "Q2": "1:54.288",
+          "Q3": "1:54.201"
+        },
+        {
+          "position": "6",
+          "Driver": {
+            "givenName": "Charles",
+            "familyName": "Leclerc"
+          },
+          "Constructor": {
+            "name": "Ferrari"
+          },
+          "Q1": "1:55.611",
+          "Q2": "1:54.402",
+          "Q3": "1:54.318"
+        },
+        {
+          "position": "7",
+          "Driver": {
+            "givenName": "Carlos",
+            "familyName": "Sainz"
+          },
+          "Constructor": {
+            "name": "Ferrari"
+          },
+          "Q1": "1:55.702",
+          "Q2": "1:54.501",
+          "Q3": "1:54.412"
+        },
+        {
+          "position": "8",
+          "Driver": {
+            "givenName": "Fernando",
+            "familyName": "Alonso"
+          },
+          "Constructor": {
+            "name": "Aston Martin"
+          },
+          "Q1": "1:55.812",
+          "Q2": "1:54.602",
+          "Q3": "1:54.523"
+        },
+        {
+          "position": "9",
+          "Driver": {
+            "givenName": "Pierre",
+            "familyName": "Gasly"
+          },
+          "Constructor": {
+            "name": "Alpine"
+          },
+          "Q1": "1:55.901",
+          "Q2": "1:54.701",
+          "Q3": "1:54.634"
+        },
+        {
+          "position": "10",
+          "Driver": {
+            "givenName": "Alexander",
+            "familyName": "Albon"
+          },
+          "Constructor": {
+            "name": "Williams"
+          },
+          "Q1": "1:56.012",
+          "Q2": "1:54.812",
+          "Q3": "1:54.745"
+        }
+      ],
+      "practice_longruns": {
+        "FP2": {
+          "RUS": [
+            {
+              "compound": "MEDIUM",
+              "laps": 6,
+              "avg_time": 108.412
+            }
+          ],
+          "VER": [
+            {
+              "compound": "INTERMEDIATE",
+              "laps": 7,
+              "avg_time": 112.208
+            }
+          ]
+        }
+      }
+    }
+  },
+  "agent_outputs": {
+    "race_context": {
+      "track_summary": "Circuit de Spa-Francorchamps，高速赛道，天气多变",
+      "weather_assessment": "FP2 与 FP3 均测到降雨，湿度超过 89%",
+      "historical_patterns": "斯帕天气变化常导致策略反复",
+      "key_factors": [
+        "天气多变",
+        "赛道长",
+        "进站损失大"
+      ]
+    },
+    "tire_strategist": {
+      "recommended_compound": "MEDIUM",
+      "pit_window_start": 30,
+      "pit_window_end": 24,
+      "degradation_rate_medium": 0.09,
+      "stint_length_estimate": 40,
+      "alternatives": [
+        "HARD 起步"
+      ],
+      "confidence": 0.35,
+      "reasoning": "长距离数据不足，退化率估计 0.09 s/lap"
+    },
+    "competitor_analyst": {
+      "threats": [
+        "Max Verstappen",
+        "Lewis Hamilton"
+      ],
+      "grid_assessment": "目标车手从 P2 发车",
+      "form_analysis": "Mercedes 长距离节奏中等",
+      "key_battles": [
+        "Russell vs Verstappen"
+      ]
+    },
+    "synthesis": {
+      "recommended_strategy": "二停策略：中性胎起步，第12-16圈进站",
+      "pit_window": "第12-16圈",
+      "predicted_position": "P6",
+      "key_assumptions": [
+        "无安全车"
+      ],
+      "risk_factors": [
+        "undercut 威胁",
+        "赛道温度波动"
+      ],
+      "alternatives": [
+        "硬胎起步"
+      ],
+      "confidence": 0.9,
+      "reasoning": "中性胎退化率约 0.09 s/lap，完赛概率约 72%"
+    }
+  },
+  "actual_outcome": null,
+  "reward": null,
+  "final_prediction": {
+    "recommended_strategy": "二停策略：中性胎起步，第12-16圈进站",
+    "pit_window": "第12-16圈",
+    "predicted_position": "P6",
+    "key_assumptions": [
+      "无安全车"
+    ],
+    "risk_factors": [
+      "undercut 威胁",
+      "赛道温度波动"
+    ],
+    "alternatives": [
+      "硬胎起步"
+    ],
+    "confidence": 0.9,
+    "reasoning": "中性胎退化率约 0.09 s/lap，完赛概率约 72%"
+  }
+}

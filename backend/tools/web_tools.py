@@ -10,6 +10,12 @@
 （返回 200 但有机结果是随机填充垃圾，页面含 no-results 标记），
 DDG 多数人机挑战 202，Google/Mojeek 不可用。级联后任意一路命中即可作答，
 三源全挂才 found=false。ddgs SDK 同样因多引擎探测延迟 8-21s 不可控而弃用。
+
+fetch_page（2026-12 加固）：DeepSeek Fetch API 优先，失败后本地直连兜底
+（维基走 api.php extracts，其余 httpx + lxml 抽正文），并按 not_found / blocked /
+upstream_error 等分级返回错误。背景：DeepSeek 端点本身正常（example.com、api.fia.com
+都是 200），404 来自目标站点（失效文章页、被反爬的站点），原实现既无兜底，
+又用 raise_for_status 把状态码报在 DeepSeek 端点 URL 上，日志极具误导性。
 """
 
 from __future__ import annotations
@@ -390,13 +396,44 @@ registry.register(
 
 # ---- Fetch API：打开单个网页抓正文 ----
 
-async def _fetch_page(url: str) -> dict:
-    """抓取单个网页正文（Markdown）。用于搜索摘要不够、需要完整表格/榜单/全文时。"""
-    url = (url or "").strip()
-    if not url.startswith("http"):
-        return {"found": False, "error": f"invalid url: {url!r}"}
+_FETCH_MAX_CHARS = 8000
+
+_ERROR_HINTS = {
+    "not_found": "该 URL 不存在或已下线，换一个来源 URL，不要重试同一链接。",
+    "blocked": "目标站点拒绝抓取（反爬/限流），换其他来源。",
+    "upstream_error": "上游或网络异常，可稍后重试。",
+    "empty": "页面没有可提取的正文。",
+    "unsupported": "该链接不是网页正文（如 PDF/图片），换其他来源。",
+    "parse_error": "页面结构无法解析，换其他来源。",
+}
+
+
+class _FetchFailure(Exception):
+    """本地抓取失败，携带分级错误类型。"""
+
+    def __init__(self, error_type: str, message: str, status: int | None = None):
+        super().__init__(message)
+        self.error_type = error_type
+        self.status = status
+
+
+def _classify_status(status: int) -> str:
+    if status in (404, 410):
+        return "not_found"
+    if status in (401, 403, 429, 451):
+        return "blocked"
+    return "upstream_error"
+
+
+async def _deepseek_fetch(url: str) -> dict:
+    """DeepSeek Fetch API。
+
+    注意：这里的 404 多数是**目标站点**返回 404（端点本身把状态码透传回来），
+    不是端点不存在——实测 example.com / api.fia.com 都是 200，
+    formula1.com 的失效文章页是 404。
+    """
     if not LLM_API_KEY:
-        return {"found": False, "error": "未配置 DEEPSEEK_API_KEY"}
+        return {"ok": False, "error_type": "not_configured", "message": "未配置 DEEPSEEK_API_KEY"}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
@@ -404,25 +441,160 @@ async def _fetch_page(url: str) -> dict:
                 headers={"Authorization": f"Bearer {LLM_API_KEY}"},
                 json={"url": url},
             )
-            resp.raise_for_status()
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"fetch_page failed for {url[:60]}: {e}")
-        return {"found": False, "url": url, "error": str(e)}
+        return {"ok": False, "error_type": "upstream_error", "message": f"DeepSeek fetch 请求失败: {e}"}
+
+    if resp.status_code != 200:
+        return {
+            "ok": False,
+            "error_type": _classify_status(resp.status_code),
+            "status": resp.status_code,
+            "message": f"DeepSeek fetch 返回 {resp.status_code}",
+        }
 
     data = resp.json()
-    content = (data.get("content") or "")[:8000]  # 控制 token 量
+    content = (data.get("content") or "").strip()
     if not content:
-        return {"found": False, "url": url, "message": "页面内容为空或无法抓取"}
-    return {"found": True, "url": url, "title": data.get("title", ""), "content": content}
+        return {"ok": False, "error_type": "empty", "status": 200, "message": "DeepSeek fetch 返回空正文"}
+    return {"ok": True, "title": data.get("title", ""), "content": content}
+
+
+async def _wiki_extract(lang: str, title: str) -> dict:
+    """维基条目正文：走 api.php extracts（纯文本），避开条目页的 429 限流。"""
+    async with httpx.AsyncClient(timeout=10.0, headers={"User-Agent": _WIKI_UA}) as client:
+        resp = await client.get(
+            f"https://{lang}.wikipedia.org/w/api.php",
+            params={
+                "action": "query",
+                "prop": "extracts",
+                "explaintext": 1,
+                "redirects": 1,
+                "titles": urllib.parse.unquote(title),
+                "format": "json",
+            },
+        )
+    if resp.status_code != 200:
+        raise _FetchFailure(_classify_status(resp.status_code), f"Wikipedia API 返回 {resp.status_code}", resp.status_code)
+
+    for page in resp.json().get("query", {}).get("pages", {}).values():
+        extract = (page.get("extract") or "").strip()
+        if extract:
+            return {"title": page.get("title", ""), "content": extract}
+    raise _FetchFailure("not_found", "Wikipedia 条目不存在或无正文", 404)
+
+
+def _html_to_text(page_html: str) -> tuple[str, str]:
+    """HTML → (标题, 纯文本)，去掉脚本/样式/导航等噪声块。"""
+    from lxml import html as lh
+
+    doc = lh.fromstring(page_html)
+    title = (doc.xpath("//title/text()") or [""])[0].strip()
+    for bad in doc.xpath("//script|//style|//noscript|//nav|//header|//footer|//aside|//form"):
+        parent = bad.getparent()
+        if parent is not None:
+            parent.remove(bad)
+    text = doc.text_content()
+    text = re.sub(r"[ \t\xa0]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text)
+    return title, text.strip()
+
+
+async def _local_fetch(url: str) -> dict:
+    """本地直连兜底：维基走 API，其余走 httpx + lxml 抽正文。失败抛 _FetchFailure。"""
+    m = _WIKI_URL_RE.match(url)
+    if m:
+        return await _wiki_extract(m.group(1), m.group(2))
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=15.0, headers={"User-Agent": _BROWSER_UA}, follow_redirects=True
+        ) as client:
+            resp = await client.get(url)
+    except Exception as e:  # noqa: BLE001
+        raise _FetchFailure("upstream_error", f"本地抓取失败: {e}") from e
+
+    if resp.status_code != 200:
+        raise _FetchFailure(
+            _classify_status(resp.status_code), f"目标站点返回 {resp.status_code}", resp.status_code
+        )
+
+    ctype = resp.headers.get("content-type", "")
+    if "html" not in ctype and "text" not in ctype:
+        raise _FetchFailure("unsupported", f"不支持的内容类型: {ctype[:40]}", resp.status_code)
+
+    try:
+        title, text = _html_to_text(resp.text)
+    except Exception as e:  # noqa: BLE001
+        raise _FetchFailure("parse_error", f"正文解析失败: {e}", resp.status_code) from e
+
+    if not text:
+        raise _FetchFailure("empty", "页面无正文", resp.status_code)
+    return {"title": title, "content": text}
+
+
+async def _fetch_page(url: str) -> dict:
+    """抓取单个网页正文。DeepSeek Fetch API 优先，失败后本地直连兜底。
+
+    失败时返回 error_type（not_found / blocked / upstream_error / empty /
+    unsupported / parse_error / invalid_url），让 Agent 能判断该换源还是重试。
+    """
+    url = (url or "").strip()
+    if not url.startswith("http"):
+        return {"found": False, "url": url, "error_type": "invalid_url", "error": f"invalid url: {url!r}"}
+
+    attempts: list[str] = []
+
+    ds = await _deepseek_fetch(url)
+    if ds.get("ok"):
+        return {
+            "found": True,
+            "url": url,
+            "title": ds["title"],
+            "content": ds["content"][:_FETCH_MAX_CHARS],
+            "source": "deepseek",
+        }
+    attempts.append(f"deepseek:{ds.get('error_type')}")
+    logger.info(
+        "fetch_page[deepseek] 失败 url=%s type=%s status=%s",
+        url, ds.get("error_type"), ds.get("status"),
+    )
+
+    try:
+        local = await _local_fetch(url)
+    except _FetchFailure as e:
+        attempts.append(f"local:{e.error_type}")
+        logger.warning("fetch_page 失败 url=%s 类型=%s 详情=%s", url, e.error_type, e)
+        return {
+            "found": False,
+            "url": url,
+            "error_type": e.error_type,
+            "status": e.status,
+            "error": str(e),
+            "attempts": attempts,
+            "hint": _ERROR_HINTS.get(e.error_type, ""),
+        }
+
+    attempts.append("local:ok")
+    return {
+        "found": True,
+        "url": url,
+        "title": local["title"],
+        "content": local["content"][:_FETCH_MAX_CHARS],
+        "source": "local",
+        "attempts": attempts,
+    }
 
 
 registry.register(
     name="fetch_page",
     description=(
-        "打开指定 URL 抓取网页正文（Markdown，DeepSeek Fetch API）。"
+        "打开指定 URL 抓取网页正文（DeepSeek Fetch API 优先，失败自动本地直连兜底）。"
         "**调用时机**：web_search 返回的摘要不够详细时——例如需要完整的积分榜/排名表格、"
         "新闻全文、技术参数表——对最相关的 1-2 个结果 URL 调用本工具。"
-        "返回结构：{found, title, content}，content 截断至 8000 字符。"
+        "返回结构：成功 {found: true, title, content, source}，content 截断至 8000 字符；"
+        "失败 {found: false, error_type, status, hint}，error_type 取值："
+        "not_found（链接不存在，别重试同一 URL）/ blocked（被反爬或限流，换源）/ "
+        "upstream_error（可稍后重试）/ empty / unsupported / parse_error。"
     ),
     func=_fetch_page,
     parameters_schema={

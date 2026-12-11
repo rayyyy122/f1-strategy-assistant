@@ -1,0 +1,286 @@
+{
+  "_fixture_note": "手工构造的验证样例：数值仅用于验证规则触发是否符合预期，不代表 2024 摩纳哥真实数据",
+  "trace_id": "fixture_monaco_2024_consistent",
+  "timestamp": "2026-12-10T10:00:00",
+  "mode": "pre_race",
+  "season": 2024,
+  "round": 8,
+  "prompt": "分析 2024 摩纳哥大奖赛 Ferrari 车队 Charles Leclerc 的轮胎策略",
+  "state": {
+    "season": 2024,
+    "round": 8,
+    "team": "Ferrari",
+    "driver": "Charles Leclerc",
+    "prompt": "分析 2024 摩纳哥大奖赛 Ferrari 车队 Charles Leclerc 的轮胎策略",
+    "race_data": {
+      "circuit": {
+        "circuitName": "Circuit de Monaco",
+        "Location": {
+          "locality": "Monte-Carlo",
+          "country": "Monaco"
+        }
+      },
+      "weather": {
+        "FP1": {
+          "air_temp": 22.4,
+          "track_temp": 38.1,
+          "humidity": 61,
+          "rainfall": false,
+          "wind_speed": 7.2
+        },
+        "FP2": {
+          "air_temp": 23.8,
+          "track_temp": 40.5,
+          "humidity": 58,
+          "rainfall": false,
+          "wind_speed": 6.4
+        },
+        "FP3": {
+          "air_temp": 22.9,
+          "track_temp": 39.2,
+          "humidity": 60,
+          "rainfall": false,
+          "wind_speed": 8.1
+        }
+      },
+      "qualifying": [
+        {
+          "position": "1",
+          "Driver": {
+            "givenName": "Charles",
+            "familyName": "Leclerc"
+          },
+          "Constructor": {
+            "name": "Ferrari"
+          },
+          "Q1": "1:11.284",
+          "Q2": "1:10.825",
+          "Q3": "1:10.270"
+        },
+        {
+          "position": "2",
+          "Driver": {
+            "givenName": "Oscar",
+            "familyName": "Piastri"
+          },
+          "Constructor": {
+            "name": "McLaren"
+          },
+          "Q1": "1:11.396",
+          "Q2": "1:10.951",
+          "Q3": "1:10.447"
+        },
+        {
+          "position": "3",
+          "Driver": {
+            "givenName": "Carlos",
+            "familyName": "Sainz"
+          },
+          "Constructor": {
+            "name": "Ferrari"
+          },
+          "Q1": "1:11.285",
+          "Q2": "1:10.812",
+          "Q3": "1:10.631"
+        },
+        {
+          "position": "4",
+          "Driver": {
+            "givenName": "Lando",
+            "familyName": "Norris"
+          },
+          "Constructor": {
+            "name": "McLaren"
+          },
+          "Q1": "1:11.269",
+          "Q2": "1:10.979",
+          "Q3": "1:10.677"
+        },
+        {
+          "position": "5",
+          "Driver": {
+            "givenName": "George",
+            "familyName": "Russell"
+          },
+          "Constructor": {
+            "name": "Mercedes"
+          },
+          "Q1": "1:11.338",
+          "Q2": "1:10.872",
+          "Q3": "1:10.723"
+        },
+        {
+          "position": "6",
+          "Driver": {
+            "givenName": "Max",
+            "familyName": "Verstappen"
+          },
+          "Constructor": {
+            "name": "Red Bull Racing"
+          },
+          "Q1": "1:11.488",
+          "Q2": "1:11.017",
+          "Q3": "1:10.867"
+        },
+        {
+          "position": "7",
+          "Driver": {
+            "givenName": "Lewis",
+            "familyName": "Hamilton"
+          },
+          "Constructor": {
+            "name": "Mercedes"
+          },
+          "Q1": "1:11.524",
+          "Q2": "1:11.010",
+          "Q3": "1:11.021"
+        },
+        {
+          "position": "8",
+          "Driver": {
+            "givenName": "Yuki",
+            "familyName": "Tsunoda"
+          },
+          "Constructor": {
+            "name": "RB"
+          },
+          "Q1": "1:11.572",
+          "Q2": "1:11.101",
+          "Q3": "1:11.215"
+        },
+        {
+          "position": "9",
+          "Driver": {
+            "givenName": "Alexander",
+            "familyName": "Albon"
+          },
+          "Constructor": {
+            "name": "Williams"
+          },
+          "Q1": "1:11.600",
+          "Q2": "1:11.139",
+          "Q3": "1:11.362"
+        },
+        {
+          "position": "10",
+          "Driver": {
+            "givenName": "Pierre",
+            "familyName": "Gasly"
+          },
+          "Constructor": {
+            "name": "Alpine"
+          },
+          "Q1": "1:11.692",
+          "Q2": "1:11.201",
+          "Q3": "1:11.498"
+        }
+      ],
+      "practice_longruns": {
+        "FP2": {
+          "LEC": [
+            {
+              "compound": "MEDIUM",
+              "laps": 9,
+              "avg_time": 74.812
+            },
+            {
+              "compound": "HARD",
+              "laps": 11,
+              "avg_time": 75.402
+            }
+          ],
+          "VER": [
+            {
+              "compound": "MEDIUM",
+              "laps": 8,
+              "avg_time": 75.104
+            }
+          ],
+          "NOR": [
+            {
+              "compound": "HARD",
+              "laps": 12,
+              "avg_time": 75.688
+            }
+          ]
+        }
+      }
+    }
+  },
+  "agent_outputs": {
+    "race_context": {
+      "track_summary": "Circuit de Monaco，街道赛，超车极难",
+      "weather_assessment": "FP2 赛道温度 40.5°C，湿度 58%，无降雨",
+      "historical_patterns": "摩纳哥以一停为主，进站窗口窄",
+      "key_factors": [
+        "超车极难",
+        "进站窗口窄",
+        "安全车概率高"
+      ]
+    },
+    "tire_strategist": {
+      "recommended_compound": "MEDIUM",
+      "pit_window_start": 18,
+      "pit_window_end": 24,
+      "degradation_rate_soft": 0.172,
+      "degradation_rate_medium": 0.092,
+      "degradation_rate_hard": 0.046,
+      "stint_length_estimate": 20,
+      "alternatives": [
+        "HARD 起步一停"
+      ],
+      "confidence": 0.78,
+      "reasoning": "FP2 长距离显示中性胎平均圈速 74.812s，退化率约 0.092 s/lap"
+    },
+    "competitor_analyst": {
+      "threats": [
+        "Lando Norris",
+        "Max Verstappen"
+      ],
+      "grid_assessment": "目标车手从 P1 发车，主要威胁来自身后两排",
+      "form_analysis": "Ferrari 近三站长距离节奏稳定",
+      "key_battles": [
+        "Leclerc vs Norris",
+        "Sainz vs Piastri"
+      ]
+    },
+    "synthesis": {
+      "recommended_strategy": "一停策略：中性胎起步，第18-24圈进站换硬胎",
+      "pit_window": "第18-24圈",
+      "predicted_position": "P2（最佳P1，最差P3）",
+      "key_assumptions": [
+        "无安全车",
+        "赛道温度约 40.5°C"
+      ],
+      "risk_factors": [
+        "安全车风险",
+        "undercut 威胁"
+      ],
+      "alternatives": [
+        "硬胎起步一停"
+      ],
+      "confidence": 0.75,
+      "reasoning": "FP2 赛道温度 40.5°C，中性胎退化率约 0.092 s/lap，一停可行；安全车概率约 35%，需准备提前进站预案"
+    }
+  },
+  "actual_outcome": null,
+  "reward": null,
+  "final_prediction": {
+    "recommended_strategy": "一停策略：中性胎起步，第18-24圈进站换硬胎",
+    "pit_window": "第18-24圈",
+    "predicted_position": "P2（最佳P1，最差P3）",
+    "key_assumptions": [
+      "无安全车",
+      "赛道温度约 40.5°C"
+    ],
+    "risk_factors": [
+      "安全车风险",
+      "undercut 威胁"
+    ],
+    "alternatives": [
+      "硬胎起步一停"
+    ],
+    "confidence": 0.75,
+    "reasoning": "FP2 赛道温度 40.5°C，中性胎退化率约 0.092 s/lap，一停可行；安全车概率约 35%，需准备提前进站预案"
+  }
+}

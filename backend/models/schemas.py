@@ -81,6 +81,7 @@ class CompetitorOutput(BaseModel):
 class SynthesisOutput(BaseModel):
     recommended_strategy: str
     pit_window: str
+    weather_assessment: str
     predicted_position: str
     predicted_total_time: Optional[str] = None
     key_assumptions: list[str]

@@ -1,14 +1,18 @@
 """练习赛/排位赛数据工具。"""
 
+import logging
+
 from .registry import registry
-from ..data import fastf1_client, jolpica_client
+from ..data import jolpica_client, openf1_client
+
+logger = logging.getLogger(__name__)
 
 
 async def _get_practice_longruns(year: int, round_num: int) -> dict:
     """从练习赛中提取所有车手的长距离数据。
 
-    遍历 FP1/FP2/FP3，提取连续多圈同一轮胎的数据段，
-    计算各配方的平均圈速。
+    遍历 FP1/FP2/FP3，提取同一轮胎上连续代表圈的数据段，
+    计算各配方的平均圈速与退化率（秒/圈）。冲刺周末只有 FP1。
 
     Args:
         year: 赛季年份
@@ -17,18 +21,24 @@ async def _get_practice_longruns(year: int, round_num: int) -> dict:
     Returns:
         {
             "FP2": {
-                "VER": [{"compound": "MEDIUM", "laps": 8, "avg_time": 92.3}, ...],
+                "VER": [{"compound": "MEDIUM", "laps": 8, "avg_time": 92.3,
+                         "degradation_rate": 0.045}, ...],
                 ...
             },
             ...
         }
     """
     result = {}
-    for session_type in ["FP1", "FP2", "FP3"]:
+    for session_type in ("FP1", "FP2", "FP3"):
         try:
-            session = fastf1_client.load_session(year, round_num, session_type)
-            result[session_type] = fastf1_client.get_practice_longruns(session)
-        except Exception:
+            session_key = await openf1_client.get_session_key(year, round_num, session_type)
+            if session_key is None:
+                continue
+            runs = await openf1_client.get_practice_longruns(session_key)
+            if runs:
+                result[session_type] = runs
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"练习赛长距离加载失败 {year} R{round_num} {session_type}: {e}")
             continue
     return result
 

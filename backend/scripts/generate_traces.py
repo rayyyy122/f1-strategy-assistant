@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from backend.data.jolpica_client import get_season_schedule, get_qualifying_results
-from backend.harness.orchestrator import handle_prompt, _compute_reward
+from backend.harness.orchestrator import handle_prompt, _compute_reward, _match_result_driver
 from backend.memory.trace_store import TRACE_DIR, load_trace, backfill_outcome
 from backend.tools.strategy_tools import _load_actual_race_result
 
@@ -128,14 +128,9 @@ async def backfill_new(trace_id: str) -> tuple[bool, float | None, str]:
 
 
 def find_actual_position(actual_outcome: dict, driver: str) -> int | None:
-    """在实际结果中按车手名找名次。"""
-    target = normalize_name(driver)
-    for r in actual_outcome.get("results", []):
-        if normalize_name(r.get("driver", "")) == target:
-            return r.get("position")
-        if normalize_name(r.get("driver_code", "")) == target:
-            return r.get("position")
-    return None
+    """在实际结果中按车手名找名次（口径不一致时逐级放宽，见 _match_result_driver）。"""
+    entry = _match_result_driver(actual_outcome.get("results", []), driver)
+    return entry.get("position") if entry else None
 
 
 # ---- 主流程 ----

@@ -1,4 +1,4 @@
-"""轨迹回填脚本 — 从 FastF1 加载实际比赛结果并回填奖励。"""
+"""轨迹回填脚本 — 从 OpenF1 加载实际比赛结果并回填奖励。"""
 
 import asyncio
 from pathlib import Path
@@ -18,7 +18,7 @@ from backend.harness.orchestrator import _compute_reward
 async def backfill_single_trace(trace_id: str, dry_run: bool = False, force: bool = False) -> tuple[bool, str]:
     """回填单条轨迹。
 
-    force=True 时用已存的 actual_outcome 重新计算 reward（不重新加载 FastF1），
+    force=True 时用已存的 actual_outcome 重新计算 reward（不重新加载比赛结果），
     用于 reward 规则变更后的全量重算。
 
     Returns:
@@ -39,7 +39,7 @@ async def backfill_single_trace(trace_id: str, dry_run: bool = False, force: boo
         return (False, "缺少 season 或 round")
 
     if actual is None or "error" in actual or not actual.get("results"):
-        # 首次回填：从 FastF1 加载实际结果
+        # 首次回填：从 OpenF1 加载实际结果
         actual = await _load_actual_race_result(season, round_num)
 
         if "error" in actual or not actual.get("results"):

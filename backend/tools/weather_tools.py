@@ -1,44 +1,52 @@
 """天气数据工具。"""
 
-import asyncio
+import logging
+
 from .registry import registry
-from ..data import fastf1_client
-from ..config import FASTF1_CACHE_DIR
+from ..data import openf1_client
+
+logger = logging.getLogger(__name__)
 
 
 async def _get_weather_forecast(year: int, round_num: int) -> dict:
-    """获取比赛周末的天气预测。
+    """获取比赛周末的天气数据。
 
-    优先从 FastF1 加载实际天气数据（练习赛期间的天气），
-    作为正赛天气的参考。
+    取练习赛期间的实际天气测量（OpenF1），作为正赛天气的参考。
+    冲刺周末没有 FP2/FP3，只有 FP1 有数据。
     """
-    # 加载练习赛天气数据作为参考
     weather_data = {}
-    for session_type in ["FP1", "FP2", "FP3"]:
+    for session_type in ("FP1", "FP2", "FP3"):
         try:
-            session = fastf1_client.load_session(year, round_num, session_type)
-            weather_data[session_type] = fastf1_client.get_weather_data(session)
-        except Exception:
+            session_key = await openf1_client.get_session_key(year, round_num, session_type)
+            if session_key is None:
+                continue
+            session_weather = await openf1_client.get_weather_data(session_key)
+            if session_weather:
+                weather_data[session_type] = session_weather
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"天气加载失败 {year} R{round_num} {session_type}: {e}")
             continue
 
     if not weather_data:
         return {"error": f"无法加载 {year} R{round_num} 的天气数据"}
 
-    # 取各练习赛的平均值
-    sessions = list(weather_data.values())
-    n = len(sessions)
+    def _mean(key: str):
+        vals = [s[key] for s in weather_data.values() if isinstance(s.get(key), (int, float))]
+        return round(sum(vals) / len(vals), 1) if vals else None
+
+    rainfall = any(s.get("rainfall") for s in weather_data.values())
 
     return {
-        "source": f"基于 {', '.join(weather_data.keys())} 的实际天气数据",
-        "air_temp_c": round(sum(s["air_temp"] for s in sessions) / n, 1),
-        "track_temp_c": round(sum(s["track_temp"] for s in sessions) / n, 1),
-        "humidity_pct": round(sum(s["humidity"] for s in sessions) / n, 1),
-        "rainfall_detected": any(s["rainfall"] for s in sessions),
-        "wind_speed_kmh": round(sum(s["wind_speed"] for s in sessions) / n, 1),
+        "source": f"基于 {', '.join(weather_data.keys())} 的实际天气数据（OpenF1）",
+        "air_temp_c": _mean("air_temp"),
+        "track_temp_c": _mean("track_temp"),
+        "humidity_pct": _mean("humidity"),
+        "rainfall_detected": rainfall,
+        "wind_speed_kmh": _mean("wind_speed"),
         "forecast_note": (
-            "雨天概率较高，建议关注降雨对策略的影响"
-            if any(s["rainfall"] for s in sessions)
-            else "天气晴朗，无降雨风险"
+            "练习赛期间测到降雨，建议关注降雨对策略的影响"
+            if rainfall
+            else "练习赛期间无降雨"
         ),
     }
 

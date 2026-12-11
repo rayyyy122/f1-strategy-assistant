@@ -278,6 +278,16 @@ def _team_label_cn(team_en: str) -> str:
     return f"{cn} ({team_en})" if cn else team_en
 
 
+def _alias_in_prompt(alias: str, prompt_l: str) -> bool:
+    """别名是否出现在（已转小写的）prompt 里。
+
+    英文别名要求词边界，避免 "rb" 命中 "Nürburgring" 这类误匹配；中文别名直接子串。
+    """
+    if re.fullmatch(r"[a-z0-9][a-z0-9 .\-]*", alias):
+        return re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", prompt_l) is not None
+    return alias in prompt_l
+
+
 def _driver_label_cn(driver_en: str) -> str:
     """生成车手中文标签：'勒克莱尔 (Charles Leclerc)'"""
     cn = _DRIVER_CN.get(driver_en)
@@ -288,7 +298,7 @@ async def _extract_fields_from_prompt(extracted: dict, prompt: str) -> dict:
     """代码级兜底提取：intake LLM 偶发漏提用户已给的字段（尤其反问回填的规范英文名），
     用真实名单在 prompt 里做子串匹配补回。只补缺失字段，不覆盖 LLM 已确认的值。
     """
-    from ..tools.team_driver_tools import _list_season_teams, _lookup_team
+    from ..tools.team_driver_tools import _TEAM_ALIASES, _list_season_teams, _lookup_team
 
     try:
         season = int(extracted.get("season"))
@@ -310,15 +320,31 @@ async def _extract_fields_from_prompt(extracted: dict, prompt: str) -> dict:
             teams = (await _list_season_teams(season)).get("teams", [])
         except Exception:  # noqa: BLE001
             teams = []
-        # 长名优先，避免 "Racing Bulls" 抢在 "Red Bull Racing" 前面命中
-        for value in sorted((t.get("value", "") for t in teams), key=len, reverse=True):
-            if not value:
-                continue
-            cn = _TEAM_CN.get(value)
-            if value.lower() in prompt_l or (cn and cn in prompt):
-                extracted["team"] = value
-                logger.info(f"Intake 兜底提取 team={value}（prompt 子串匹配）")
-                break
+        team_values = {t.get("value", "") for t in teams if t.get("value")}
+        # 按"命中的写法"长度排序，长名优先：
+        # 避免 "Racing Bulls" 抢在 "Red Bull Racing" 前面，也避免 "小红牛" 里的 "红牛"
+        # 先命中 Red Bull Racing
+        hits = [
+            (len(token), value)
+            for value in team_values
+            for token in (value.lower(), _TEAM_CN.get(value))
+            if token and token in prompt_l
+        ]
+        if hits:
+            _, value = max(hits)
+            extracted["team"] = value
+            logger.info(f"Intake 兜底提取 team={value}（prompt 子串匹配）")
+        if not extracted.get("team"):
+            # 别名表兜底：prompt 里写的是 "RB F1 Team"（Jolpica 口径）/ "小红牛" 这类非规范名，
+            # 规范名和中文标签都匹配不上时，扫别名表再核验该规范名确实存在于该赛季
+            for alias in sorted(_TEAM_ALIASES, key=len, reverse=True):
+                if not _alias_in_prompt(alias, prompt_l):
+                    continue
+                canonical = _TEAM_ALIASES[alias]
+                if canonical in team_values:
+                    extracted["team"] = canonical
+                    logger.info(f"Intake 兜底提取 team={canonical}（prompt 别名 {alias!r}）")
+                    break
 
     # driver：该车队车手名单，全名 / 姓氏 / 中文名匹配
     if not extracted.get("driver") and extracted.get("team"):
@@ -727,6 +753,50 @@ async def _run_post_race(intent, prompt, event_queue, memory):
     logger.info(f"Post-race 复盘完成: {season} R{round_num}")
 
 
+def _match_result_driver(results: list[dict], target: str) -> dict | None:
+    """在比赛结果里定位目标车手，逐级放宽匹配。
+
+    数据源口径不一致：Jolpica / 本地名单给 "Andrea Kimi Antonelli"，
+    OpenF1 给 "Kimi Antonelli"，只比全名会匹配失败并回退到"与冠军对比"。
+    轨迹里也可能是中文名（"诺里斯"），先过本地车手别名表换成规范名再比。
+    每个候选名按 精确全名 → 车手代码 → 姓氏 → 互相包含 逐级放宽。
+    """
+    def _n(value) -> str:
+        return re.sub(r"[^a-z]", "", str(value or "").lower())
+
+    def _last(value) -> str:
+        parts = [p for p in str(value or "").strip().split() if p]
+        return _n(parts[-1]) if parts else ""
+
+    if not results:
+        return None
+
+    candidates = [str(target or "")]
+    try:
+        from ..tools.team_driver_tools import _resolve_driver
+        canonical = _resolve_driver(str(target or ""))
+        if canonical and canonical not in candidates:
+            candidates.append(canonical)
+    except Exception:  # noqa: BLE001
+        pass
+
+    for raw in candidates:
+        t = _n(raw)
+        if not t:
+            continue
+        tiers = (
+            lambda e: _n(e.get("driver")) == t,
+            lambda e: _n(e.get("driver_code")) == t,
+            lambda e: bool(_last(e.get("driver"))) and _last(e.get("driver")) == t,
+            lambda e: any(c and (c in t or t in c) for c in (_n(e.get("driver")), _n(e.get("driver_code")))),
+        )
+        for matcher in tiers:
+            hit = next((e for e in results if matcher(e)), None)
+            if hit is not None:
+                return hit
+    return None
+
+
 def _compute_reward(prediction: dict, actual: dict, target_driver: str = "") -> float:
     """4 维度奖励规则（对比对象为预测的目标车手）：
 
@@ -749,22 +819,12 @@ def _compute_reward(prediction: dict, actual: dict, target_driver: str = "") -> 
     if not results:
         return 0.0
 
-    def _norm(s: str) -> str:
-        return re.sub(r"[^a-z]", "", (s or "").lower())
-
     # ---- 解析预测名次（兼容 "P2（最佳P1，最差P4）" 等格式）----
     m = re.search(r"P(\d+)", pred_position_raw)
     pred_pos = int(m.group(1)) if m else 0
 
     # ---- 定位对比对象：目标车手，匹配不到则回退到冠军 ----
-    target_entry = None
-    if target_driver:
-        norm_target = _norm(target_driver)
-        if norm_target:
-            target_entry = next(
-                (r for r in results if _norm(str(r.get("driver", ""))) == norm_target),
-                None,
-            )
+    target_entry = _match_result_driver(results, target_driver)
     if target_entry is None:
         target_entry = results[0]  # 回退：与冠军对比
 
@@ -972,19 +1032,28 @@ def _routing_message(intent: Intent) -> str:
             return f"识别为：{intent.mode}"
 
 
-def _load_practice_data_sync(season: int, round_num: int) -> tuple[dict, dict]:
-    """同步加载练习赛天气 + 长距离数据（放入 worker 线程运行，避免阻塞事件循环）。"""
-    from ..data import fastf1_client
+async def _load_practice_data(season: int, round_num: int) -> tuple[dict, dict]:
+    """加载练习赛天气 + 长距离数据（OpenF1，无需凭证）。
 
-    weather = {}
-    longruns = {}
-    for st in ["FP1", "FP2", "FP3"]:
+    冲刺周末没有 FP2/FP3，get_session_key 返回 None 时跳过。
+    """
+    from ..data import openf1_client
+
+    weather: dict = {}
+    longruns: dict = {}
+    for st in ("FP1", "FP2", "FP3"):
         try:
-            session = fastf1_client.load_session(season, round_num, st)
-            weather[st] = fastf1_client.get_weather_data(session)
-            longruns[st] = fastf1_client.get_practice_longruns(session)
-        except Exception:
-            continue
+            session_key = await openf1_client.get_session_key(season, round_num, st)
+            if session_key is None:
+                continue
+            session_weather = await openf1_client.get_weather_data(session_key)
+            if session_weather:
+                weather[st] = session_weather
+            runs = await openf1_client.get_practice_longruns(session_key)
+            if runs:
+                longruns[st] = runs
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"练习赛数据加载失败 {season} R{round_num} {st}: {e}")
     return weather, longruns
 
 
@@ -1001,8 +1070,8 @@ async def _load_race_data(season: int, round_num: int) -> dict:
     except Exception as e:
         logger.warning(f"赛道信息加载失败: {e}")
 
-    # 天气 + 练习赛长距离（FastF1 为同步阻塞 IO，放入线程，保证超时可以生效）
-    weather, longruns = await asyncio.to_thread(_load_practice_data_sync, season, round_num)
+    # 天气 + 练习赛长距离（OpenF1 异步 HTTP，无需凭证）
+    weather, longruns = await _load_practice_data(season, round_num)
     if weather:
         data["weather"] = weather
     if longruns:
@@ -1073,13 +1142,15 @@ def _build_data_cards(race_data: dict) -> list[dict]:
     # 练习赛卡片（简化为摘要）
     longruns = race_data.get("practice_longruns", {})
     if longruns:
-        recent = list(longruns.values())[-1]  # 取最近的练习赛
-        driver_count = len(recent)
+        # 取长距离数据最全的那节，而不是最后一节：
+        # FP3 通常是排位模拟、长距离很少（实测常只有 1 位车手），FP2 才是长距离主战场
+        session, runs = max(longruns.items(), key=lambda kv: len(kv[1]))
+        driver_count = len(runs)
         cards.append({
             "type": "data_card",
             "card_type": "practice",
             "data": {
-                "session": list(longruns.keys())[-1],
+                "session": session,
                 "drivers_analyzed": driver_count,
                 "summary": f"{driver_count} 位车手有长距离数据",
             },

@@ -14,7 +14,7 @@
 # 之后还需手动做:
 #   - 编辑 .env 填入真实 key（或直接从 Mac: scp .env root@VPS:<repo>/.env）
 #   - systemctl restart f1-backend
-#   - 从 Mac 迁移数据: rsync -avz data/ .fastf1_cache/ root@VPS:<repo>/
+#   - 从 Mac 迁移数据: rsync -avz data/ root@VPS:<repo>/
 
 set -euo pipefail
 
@@ -55,7 +55,8 @@ DEEPSEEK_API_KEY=
 DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
 DEEPSEEK_MODEL=deepseek-chat
 BRAVE_SEARCH_API_KEY=
-FRONTEND_API_KEY=o1c2iHuutraOhIHT5DyOMJaA39hTR6gG
+# 必须与前端 frontend/src/utils/api.ts 里的 FRONTEND_API_KEY 保持一致；请自行生成，不要提交真实值
+FRONTEND_API_KEY=
 LOG_LEVEL=INFO
 EOF
   chmod 600 "$REPO_DIR/.env"
@@ -77,7 +78,7 @@ Environment=PYTHONPATH=$REPO_DIR
 ExecStart=$REPO_DIR/venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000
 Restart=always
 RestartSec=3
-# 内存保护：超过 1.5G 自动重启（fastf1 加载大数据时防 OOM 挂死）
+# 内存保护：超过 1.5G 自动重启（防 OOM 挂死）
 MemoryMax=1.5G
 
 [Install]
