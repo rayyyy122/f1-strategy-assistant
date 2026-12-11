@@ -20,7 +20,8 @@ cd frontend && npm run dev
   - Build command: `cd frontend && npm install && npm run build`
   - Build output: `frontend/dist`
   - 域名: <https://fi-strategy-assistant-website.website>
-  - 生产 API 地址按 `import.meta.env.PROD` 在 `frontend/src/utils/api.ts` 中注入，无需控制台额外配置
+  - 浏览器不持有任何密钥：前端请求同源 `/api/*`，由仓库根 `functions/api/[[path]].ts`（Pages Function）代理到后端并在服务端注入 `X-API-Key`
+  - Pages 环境变量（Settings → Environment variables，Production，加密）：`FRONTEND_API_KEY`（必填，与后端 `.env` 一致）、`ORIGIN_API`（可选，默认 `https://api.fi-strategy-assistant-website.website`）
 - **后端 — VPS + Cloudflare 命名 Tunnel**：FastAPI 跑在 VPS 上（systemd 服务 `f1-backend`，仅监听 `127.0.0.1:8000`），经命名隧道暴露为 <https://api.fi-strategy-assistant-website.website>
   - VPS 初始化：克隆仓库后 `sudo bash deploy/vps-setup.sh [cloudflared-token]`
   - 后端 API 变更：push 后在 VPS 上 `git pull && systemctl restart f1-backend`（手动部署，不自动）
