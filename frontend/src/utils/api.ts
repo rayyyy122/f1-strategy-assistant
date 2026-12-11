@@ -1,14 +1,8 @@
 import type { ChatRequest, SessionSummary, SessionDetail } from "../types";
 
-// 后端地址：优先读环境变量；生产构建回退到公网 API，开发回退到本地
-export const API_BASE =
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  (import.meta.env.PROD
-    ? "https://api.fi-strategy-assistant-website.website/api"
-    : "http://localhost:8000/api");
-
-// 前端访问密钥（用于防止 /api 被公网蹭用；与后端 FRONTEND_API_KEY 保持一致）
-export const FRONTEND_API_KEY = "JiFOEiQvSDSObO8gGHOwHpI47FFMGOId";
+// 后端地址：默认同源 /api —— 线上由 Cloudflare Pages Function 代理并注入鉴权 key，
+// 浏览器不再持有任何密钥；开发时由 vite dev server 代理（见 vite.config.ts）。
+export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "/api";
 
 // ---- Client ID（浏览器级匿名身份，用于会话隔离） ----
 
@@ -24,7 +18,6 @@ export function getClientId(): string {
 }
 
 export const AUTH_HEADERS: Record<string, string> = {
-  "X-API-Key": FRONTEND_API_KEY,
   "X-Client-Id": getClientId(),
 };
 

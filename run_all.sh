@@ -52,9 +52,9 @@ echo "  F1 策略助手 — 一键启动"
 echo "=========================================="
 echo ""
 
-# ---- 配置前端环境变量（本地开发直连本地后端）----
+# ---- 配置前端环境变量（本地开发走 vite 代理，由 dev server 注入 API key）----
 info "配置前端环境变量..."
-echo "VITE_API_URL=http://localhost:8000/api" > frontend/.env
+echo "VITE_API_URL=/api" > frontend/.env
 ok "frontend/.env 已更新（本地开发）"
 
 # ---- 启动后端 ----

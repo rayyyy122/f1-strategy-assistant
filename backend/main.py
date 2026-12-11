@@ -34,11 +34,21 @@ app.add_middleware(
 
 # ---- 鉴权 ----
 
+def _valid_api_keys() -> set[str]:
+    """支持逗号分隔的多个 key，便于零停机轮换（新旧 key 同时有效一段时间）。"""
+    return {k.strip() for k in (FRONTEND_API_KEY or "").split(",") if k.strip()}
+
+
 async def require_api_key(x_api_key: str | None = Header(default=None)):
-    """校验 X-API-Key header。若 FRONTEND_API_KEY 未配置则跳过。"""
-    if FRONTEND_API_KEY is None:
+    """校验 X-API-Key header。未配置则跳过；配置多个（逗号分隔）时任一命中即通过。
+
+    生产环境下这个 header 由 Cloudflare Pages Function 在服务端注入，
+    浏览器不持有 key（见 frontend/functions/api/[[path]].ts）。
+    """
+    keys = _valid_api_keys()
+    if not keys:
         return
-    if x_api_key != FRONTEND_API_KEY:
+    if not x_api_key or x_api_key not in keys:
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 

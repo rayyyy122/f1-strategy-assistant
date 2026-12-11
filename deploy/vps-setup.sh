@@ -55,7 +55,8 @@ DEEPSEEK_API_KEY=
 DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
 DEEPSEEK_MODEL=deepseek-chat
 BRAVE_SEARCH_API_KEY=
-# 必须与前端 frontend/src/utils/api.ts 里的 FRONTEND_API_KEY 保持一致；请自行生成，不要提交真实值
+# 必须与 Cloudflare Pages Functions 的 FRONTEND_API_KEY 环境变量保持一致（浏览器不持有 key）；
+# 请自行生成，不要提交真实值。可用逗号分隔多个 key 以支持零停机轮换
 FRONTEND_API_KEY=
 LOG_LEVEL=INFO
 EOF
