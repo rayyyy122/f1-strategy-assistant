@@ -8,7 +8,7 @@ export const API_BASE =
     : "http://localhost:8000/api");
 
 // 前端访问密钥（用于防止 /api 被公网蹭用；与后端 FRONTEND_API_KEY 保持一致）
-export const FRONTEND_API_KEY = "o1c2iHuutraOhIHT5DyOMJaA39hTR6gG";
+export const FRONTEND_API_KEY = "JiFOEiQvSDSObO8gGHOwHpI47FFMGOId";
 
 // ---- Client ID（浏览器级匿名身份，用于会话隔离） ----
 
