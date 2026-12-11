@@ -13,7 +13,7 @@
 | 后端 API | **当前 Mac** `127.0.0.1:8000` | 已运行（用户级 LaunchAgent） |
 | cloudflared 隧道 | **当前 Mac** `com.cloudflare.cloudflared` | 已运行 |
 | 公网域名 | `api.fi-strategy-assistant-website.website` | 指向当前 Mac |
-| 另一台 MacBook | 后端 + cloudflared | 待停止 |
+| 另一台 MacBook | 后端 + cloudflared | 已停止（2026-12-11 复核 + 用户确认） |
 
 ---
 
@@ -113,8 +113,27 @@ launchctl start f1-backend
 
 ---
 
+## 旧 MacBook 复核记录（2026-12-11）
+
+背景：`FRONTEND_API_KEY` 已轮换，旧 key 在当前 Mac 上已失效，但在旧 MacBook 的后端上可能仍然有效，因此可以当探针用——若旧 MacBook 还连着隧道 `f1-assistant`，落到它的请求会与当前 Mac 的响应不一致。
+
+| 探测 | 次数 | 结果 |
+|---|---|---|
+| 公网 API + 新 key | 60 | 全部 200 |
+| 公网 API + 历史旧 key | 60 | 全部 401 |
+| 同源代理 `/api/traces` | 60 | 全部 200 |
+| 公网 `/api/health` | 20 | 全部 200 |
+
+本机 cloudflared metrics：`cloudflared_tunnel_ha_connections 4`、`cloudflared_tunnel_request_errors 0`。
+
+结论：180 次公网请求无一落到旧 MacBook。两台机器同处一地，Cloudflare 会在多个 connector 之间分配流量；若旧 connector 仍在线，出现全量一致的概率可忽略。
+
+局限与收口：本机没有 Cloudflare 账号证书（`~/.cloudflared/cert.pem` 不存在），无法列出 tunnel 的 connector 清单，也无法直接查看旧 MacBook 的进程；**用户已于 2026-12-11 确认旧 MacBook 的后端与 cloudflared 均已停止**，该局限不再影响结论。
+
+---
+
 ## 待完成
 
-- [ ] 停止另一台 MacBook 的后端和 cloudflared
-- [ ] 停止后再次验证公网健康检查仍正常
+- [x] 停止另一台 MacBook 的后端和 cloudflared — 2026-12-11：180 次公网探测无一落到旧后端，且用户确认已停止（见上方复核记录）
+- [x] 停止后再次验证公网健康检查仍正常 — 2026-12-11：`/api/health` 连续 20 次 200
 - [ ] 可选：删除另一台 MacBook 上的项目副本
