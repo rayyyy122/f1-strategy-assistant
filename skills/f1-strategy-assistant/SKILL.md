@@ -47,8 +47,21 @@ whenToUse: 在 F1 策略助手项目（/Users/ray/Desktop/f1-strategy-assistant�
 - 后端 `backend/main.py` 的 `FRONTEND_API_KEY` 支持**逗号分隔多把 key**（`_valid_api_keys()`），用于零停机轮换。
 - 轮换流程：后端 `.env` 先写 `旧,新` 并重启 → 改 Cloudflare 变量 → **触发一次全新部署** → 验证代理 200 → 后端收敛为只认新 key → 确认旧 key 401。
 - **坑**：Cloudflare Pages 改环境变量后，Deployments 里的 “Retry deployment” **不会**带上新值，必须产生一次新部署（推一个空提交最省事）。
-- 代理端点仍然公开：`/api/chat` 任何人可调用。**隐藏 key ≠ 防刷 token**，真正的防线是限流（Cloudflare WAF，尚未做）。
+- 代理端点仍然公开：`/api/chat` 任何人可调用。**隐藏 key ≠ 防刷 token** → 已加 Cloudflare WAF 限流，见下方「限流」一节。
 - 本地开发时由 `frontend/vite.config.ts` 的 dev server 代理 `/api` → `localhost:8000` 并从仓库根 `.env` 注入 key。
+
+## 限流（Cloudflare WAF，2026-12-14 起生效）
+
+- 位置：Cloudflare Dashboard → 站点 `fi-strategy-assistant-website.website` → Security → WAF → Rate limiting rules，规则名 `chat-rate-limit`。
+- 规则：`URI Path equals /api/chat`；计数维度 **IP**；**10 秒内超过 3 次** → **Block**（默认响应码 **429**，响应体 `error code: 1015`，带 `retry-after`）；封禁时长 **10 秒**。
+- 规则按 Path 匹配，**同时覆盖前端域名与 `api.` 后端域名**；被拦的请求在 Cloudflare 边缘直接返回，**不会打到后端、不烧 token**。
+- 已验证（2026-12-14）：正常请求 200 + SSE；10 秒内连发 8 次 → 前 3 个放行（后端回 422 校验错误，证明确实到达源站）、第 4–8 个 429；封禁期间 `/api/traces`、`/api/health` 仍 200；15 秒后恢复 200。
+- **Free 套餐限制**（决定了当前配置）：只有 1 条规则；表达式字段仅 Path / Verified Bot（没有 Host、Method、Source IP）；计数周期与封禁时长固定 10 秒；不支持自定义计数表达式。
+- **仍存在的局限**：
+  - 持续上限约 18 次/分钟/IP，压得住突发、压不住持续脚本；要更严需在 Pages Function 或后端按 `CF-Connecting-IP` 做分钟级限流。
+  - 计数按 colo 分离（同一地理区域的 colo 共享），跨区域并发会高于阈值。
+  - 同一 NAT IP 多人共用会误伤，需要时把阈值调到 5。
+- 排查提示：看到 429 + `error code: 1015` + `server: cloudflare` 就是 WAF 拦的，不是后端；自测时用 `cf-ray` 确认请求落在同一 colo，否则计数不共享会误判。
 
 ## 环境变量（.env，已 gitignore）
 
@@ -190,6 +203,9 @@ tail -f ~/Library/Logs/f1-backend.log
 
 # 公网验证（同源代理；返回 200 application/json 才说明 Function 生效）
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://fi-strategy-assistant-website.website/api/traces
+
+# 限流自测：连发 6 次，前 3 个放行、其余 429（用空 body 避免烧 token）
+for i in $(seq 1 6); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H 'Content-Type: application/json' -d '{}' https://fi-strategy-assistant-website.website/api/chat; done; echo
 ```
 
 ## 添加新东西的套路
@@ -213,3 +229,4 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://fi-strategy-ass
 - 2026-12-11：FastF1 → OpenF1；`fetch_page` 本地兜底 + 错误分级；自洽分评估器；intake 车队别名与车手名口径修正；练习赛卡片取车手最多那节；`weather_assessment` 落到 synthesis 输出。
 - 2026-12-11：客户端不再持有 `FRONTEND_API_KEY`，改由仓库根 `functions/api/[[path]].ts` 注入；后端支持逗号分隔多 key；key 已轮换，旧 key 失效。
 - 2026-12-11：本 skill 从 `.kimi-code/skills/` 迁到仓库根 `skills/`，作为通用目录供不同 agent 共同维护。
+- 2026-12-14：`/api/chat` 加 Cloudflare WAF 限流（10 秒 3 次/IP → 429，封 10 秒），已验证正常 200、超限 429、其它端点不受影响、到期恢复。
