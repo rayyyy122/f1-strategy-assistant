@@ -112,7 +112,17 @@ async def route_intent(prompt: str, history: list[dict] | None = None) -> Intent
     messages = [{"role": "system", "content": current_time_prefix() + "\n\n" + ROUTER_SYSTEM_PROMPT}]
     if history:
         for msg in history[-4:]:
-            messages.append({"role": msg.get("role", "user"), "content": str(msg.get("content", ""))})
+            # 前端历史里的 role="agent" 是展示层叫法，OpenAI/DeepSeek 协议只认 assistant。
+            # 不归一化会直接 422，router 静默降级到 quick_question（与 agents/base.py 保持一致）。
+            role = msg.get("role", "user")
+            if role == "agent":
+                role = "assistant"
+            if role not in ("user", "assistant"):
+                continue
+            content = str(msg.get("content", "")).strip()
+            if not content:
+                continue
+            messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": prompt})
 
     # 分类任务要稳定：非 reasoner 模型固定 temperature=0（reasoner 不支持该参数）
@@ -213,20 +223,25 @@ def _extract_season_round_from_history(history: list[dict]) -> tuple[int | None,
     }
     season = None
     round_num = None
-    # 倒序扫历史，找最早能补全 season+round 的来源
-    for msg in reversed(history):
-        if msg.get("role") not in ("user", "assistant", "agent"):
-            continue
-        content = str(msg.get("content", "")).lower()
-        if season is None:
-            m = re.search(r"(20\d{2})", content)
-            if m:
-                season = int(m.group(1))
-        if round_num is None:
-            for name, r in track_map.items():
-                if name in content:
-                    round_num = r
-                    break
+    # 先倒序扫 user 消息，再倒序扫 assistant/agent 消息，每个字段取最先命中的。
+    # 助手的长分析文本里常夹带无关年份（如「单圈纪录 1:12.909（Hamilton, 2021）」），
+    # 先扫 assistant 会把 season 继承成错误年份，post_race 就会去加载别的赛季。
+    for roles in (("user",), ("assistant", "agent")):
+        for msg in reversed(history):
+            if msg.get("role") not in roles:
+                continue
+            content = str(msg.get("content", "")).lower()
+            if season is None:
+                m = re.search(r"(20\d{2})", content)
+                if m:
+                    season = int(m.group(1))
+            if round_num is None:
+                for name, r in track_map.items():
+                    if name in content:
+                        round_num = r
+                        break
+            if season is not None and round_num is not None:
+                break
         if season is not None and round_num is not None:
             break
     # 静态映射基于 2024/2025 赛历；2026 起赛历调整（新加坡 R18→R17 等），

@@ -162,6 +162,10 @@ frontend/
 - 问候匹配必须**整句锚定**（归一化后 `^...$`），否则 "你好，帮我分析摩纳哥" 会被吞掉；归一化会去掉空白/标点/emoji 再比对。
 - router 的 LLM 分类固定 `temperature=0`（模型名含 `reasoner` 时跳过，因为不支持该参数），避免同一输入判定漂移。
 - 前端 `ChatWindow.handleEvent` 的 `switch` **没有 default 分支**：增删 SSE 事件类型时前后端任意顺序部署都安全（未知事件静默忽略），但 `types/index.ts` 的 `SSEEvent` 要同步。
+- 前端历史消息的 role 是 `"agent"`（`ChatWindow.tsx` 原样透传），OpenAI/DeepSeek 协议只认 `assistant` → **router Step 2 必须像 `agents/base.py` 一样归一化**，否则任何多轮追问都会 422 并静默降级成 `quick_question`（post_race / follow_up 的 season+round 继承整段不执行）。
+- **工具 schema 的 `required` 必须与函数签名一致**：签名里没有默认值的参数必须出现在 `required`，否则模型按 schema 省略参数时 `registry.execute` 直接 `TypeError`（`lookup_race` 的 `query` 曾因此崩过）。新增工具后跑一次全量审计。
+- **从历史继承 season/round 必须先扫 user 消息再扫 assistant**：助手的长分析文本里常夹带无关年份（如「单圈纪录 1:12.909（Hamilton, 2021）」），先扫 assistant 会把 post_race 的赛季继承错（`_extract_season_round_from_history`）。
+- `memory.working.intent` 在 `handle_prompt` 分发前就被**本轮** intent 覆盖，所以 `_run_post_race` 里「同会话上一轮比赛继承」读到的是本轮 intent，等于没有继承；round 只能靠 router 给（LLM 猜或静态映射）或 prompt 里的赛道名走赛历权威解析。
 
 ### 数据源
 - **FastF1 已移除**：3.9 / 3.10 在无 F1TV 付费订阅 token 时所有 session 加载失败（`DataNotLoadedError`），配置绕不过去；`requirements.txt` 里也没有 fastf1 / pandas。
@@ -239,3 +243,6 @@ for i in $(seq 1 6); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H 'Cont
 - 2026-12-14：`/api/chat` 加 Cloudflare WAF 限流（10 秒 3 次/IP → 429，封 10 秒），已验证正常 200、超限 429、其它端点不受影响、到期恢复。
 - 2026-12-14：新增 `greeting` mode（纯问候/能力询问/致谢/告别确定性短路，零 LLM）；router 分类 `temperature=0`；off_topic 话术改友好；pre_race 路由文案不再出现 "None 赛季"。
 - 2026-12-14：`routing` 事件下线，识别结果只写后台日志，前端不再显示"识别为：xx"。
+- 2026-12-14：修复 router Step 2 未归一化 `role="agent"` 导致多轮对话 422 降级 `quick_question`；`_lookup_race` 的 `query` 改为默认空串，与 schema `required: ["season"]` 对齐。已验证：真实 DeepSeek 端点带 agent 历史返回 `follow_up`；`lookup_race(season)` 只传 season 返回完整赛历；16 个工具 schema/签名审计无不一致。
+- 2026-12-14：`follow_up` 在工作记忆为空时（工作记忆是进程内状态：后端重启后、或新进程里打开的旧会话）不再报「没有上下文」，改为降级到带 history 的 `quick_question`（`orchestrator.py` 的 `follow_up` 分支）；已重启线上后端验证，流正常完成且有回答。
+- 2026-12-14：`_extract_season_round_from_history` 改为先扫 user 消息再扫 assistant/agent，修复 post_race 赛季继承错（分析 2026 摩纳哥后追问「那实际结果如何？」曾继承成 2021）。已验证：同一历史旧逻辑 `(2021, 8)` → 新逻辑 `(2026, None)`；重启线上后追问实际走 `_run_post_race: season=2026, round=6`，加载到 22 位车手的 2026 R6 结果。

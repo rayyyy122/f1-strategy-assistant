@@ -122,8 +122,16 @@ async def handle_prompt(
                 yield event
 
         elif intent.mode == "follow_up":
-            async for event in _drain_with(_run_follow_up(intent, prompt, event_queue, memory), event_queue):
-                yield event
+            # follow_up 只复用工作记忆里的上游输出，而工作记忆是进程内状态：
+            # 后端重启后、或新进程里打开的旧会话，工作记忆是空的。此时降级为带 history 的
+            # quick_question 照常回答，而不是直接报「没有上下文」。
+            if memory.working.get_agent_outputs():
+                async for event in _drain_with(_run_follow_up(intent, prompt, event_queue, memory), event_queue):
+                    yield event
+            else:
+                logger.info("follow_up 无工作记忆上下文，降级为 quick_question（带 history）")
+                async for event in _drain_with(_run_quick(prompt, event_queue, memory, force_tool=False, history=history), event_queue):
+                    yield event
 
         elif intent.mode == "track_info":
             async for event in _drain_with(_run_quick(prompt, event_queue, memory, force_tool=True, history=history), event_queue):

@@ -418,7 +418,7 @@ async def _lookup_driver(name: str, season: int | None = None) -> dict[str, Any]
     }
 
 
-async def _lookup_race(season: int, query: str) -> dict[str, Any]:
+async def _lookup_race(season: int, query: str = "") -> dict[str, Any]:
     """根据 query（赛道名/国家/轮次数字）匹配 round。
 
     查询走 jolpica 拿当年赛历做模糊匹配；jolpica 失败时降级到 None。
