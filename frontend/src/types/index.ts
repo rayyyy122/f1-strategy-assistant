@@ -76,7 +76,6 @@ export interface ClarificationData {
 
 export type SSEEvent =
   | { type: "session_meta"; session_id: string; is_new: boolean }
-  | { type: "routing"; mode: string; message: string }
   | { type: "progress"; step: string; message: string }
   | { type: "data_card"; card_type: string; data: unknown }
   | { type: "agent_start"; agent: string; intermediate?: boolean; label?: string }

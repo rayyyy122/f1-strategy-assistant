@@ -98,8 +98,11 @@ async def handle_prompt(
     intent = await route_intent(prompt, history)
     logger.info(f"Router → mode={intent.mode}, season={intent.season}, round={intent.round}")
 
+    # 路由识别结果只写后台日志，不再作为 SSE 事件下发给前端（用户不需要看到内部模式名）
     routing_msg = _routing_message(intent)
-    yield {"type": "routing", "mode": intent.mode, "message": routing_msg}
+    logger.info(
+        f"Router → {routing_msg} (mode={intent.mode}, season={intent.season}, round={intent.round})"
+    )
 
     memory.working.intent = intent.model_dump()
 

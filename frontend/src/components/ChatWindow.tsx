@@ -186,10 +186,6 @@ export function ChatWindow({ sessionId, onSessionCreated, onChatComplete }: Chat
         }
         break;
 
-      case "routing":
-        setMessages((prev) => [...prev, { id: nextMsgId(), role: "system", content: event.message }]);
-        break;
-
       case "progress":
         setMessages((prev) => [
           ...prev,
