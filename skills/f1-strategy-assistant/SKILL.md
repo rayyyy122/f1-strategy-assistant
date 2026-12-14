@@ -106,8 +106,8 @@ backend/
 │   ├── tire_tools.py / session_tools.py / weather_tools.py / strategy_tools.py
 │   └── web_tools.py               # DeepSeek Search/Fetch 优先 + 本地兜底 + 错误分级
 ├── harness/
-│   ├── orchestrator.py            # handle_prompt + mode 分发 + 数据加载
-│   ├── router.py                  # 关键词 + LLM 双层路由
+│   ├── orchestrator.py            # handle_prompt + mode 分发 + 数据加载（路由结果只写日志）
+│   ├── router.py                  # 问候前置 + 关键词 + LLM（temperature=0）
 │   ├── logger.py                  # 双写 stdout+文件，含 token_tracker
 │   └── retry.py / guardrails.py / time_context.py
 ├── memory/                        # session_store / manager / trace_store（JSON）
@@ -140,7 +140,10 @@ frontend/
 | `quick_question` | "什么是 DRS" | 单跑 race_context（force_tool=False） |
 | `follow_up` | "如果安全车呢" | 仅 synthesis，复用 working memory |
 | `off_topic` | "红烧肉怎么做" | 路由层短路，固定话术拒答（判定要保守，沾边就算 quick_question） |
+| `greeting` | "你好" / "你能做什么" / "谢谢" / "再见" | router Step 0 确定性短路，固定话术（`params.kind` = hello / capability / thanks / farewell），**零 LLM** |
 
+- 路由顺序：**Step 0 纯问候**（`_greeting_kind`，归一化后整句锚定）→ Step 1 关键词（命中 ≥2 个词）→ Step 2 LLM（非 reasoner 模型固定 `temperature=0`）。
+- **`routing` 事件已下线**：识别结果不再下发给前端，只写后台日志（`Router → 识别为：…`）。排查路由问题看 `~/Library/Logs/f1-backend.log`。
 ## 已踩过的坑（别再犯）
 
 ### Agent / 编排
@@ -155,6 +158,10 @@ frontend/
 - 车手名口径：比较实际名次用 `_match_result_driver`（全名 → 车手代码 → 姓氏 → 互相包含，先过 `_resolve_driver` 处理中文名），不要自己写 `in` 判断。
 - 练习赛卡片要显示**车手最多的那节**（`max(longruns.items(), key=len)`），不是最后一节。
 - `weather_assessment` 由 `race_context` 输出、`synthesis` 必须原样带上（schema 已声明），不要让 synthesis 现编。
+- 纯问候没有专门 mode 时会在 `off_topic`（生硬拒绝）和 `quick_question`（为一句"你好"跑完整 agent、烧 token）之间**随机漂移** → 已有确定性 `greeting` 前置短路。
+- 问候匹配必须**整句锚定**（归一化后 `^...$`），否则 "你好，帮我分析摩纳哥" 会被吞掉；归一化会去掉空白/标点/emoji 再比对。
+- router 的 LLM 分类固定 `temperature=0`（模型名含 `reasoner` 时跳过，因为不支持该参数），避免同一输入判定漂移。
+- 前端 `ChatWindow.handleEvent` 的 `switch` **没有 default 分支**：增删 SSE 事件类型时前后端任意顺序部署都安全（未知事件静默忽略），但 `types/index.ts` 的 `SSEEvent` 要同步。
 
 ### 数据源
 - **FastF1 已移除**：3.9 / 3.10 在无 F1TV 付费订阅 token 时所有 session 加载失败（`DataNotLoadedError`），配置绕不过去；`requirements.txt` 里也没有 fastf1 / pandas。
@@ -230,3 +237,5 @@ for i in $(seq 1 6); do curl -s -o /dev/null -w '%{http_code} ' -X POST -H 'Cont
 - 2026-12-11：客户端不再持有 `FRONTEND_API_KEY`，改由仓库根 `functions/api/[[path]].ts` 注入；后端支持逗号分隔多 key；key 已轮换，旧 key 失效。
 - 2026-12-11：本 skill 从 `.kimi-code/skills/` 迁到仓库根 `skills/`，作为通用目录供不同 agent 共同维护。
 - 2026-12-14：`/api/chat` 加 Cloudflare WAF 限流（10 秒 3 次/IP → 429，封 10 秒），已验证正常 200、超限 429、其它端点不受影响、到期恢复。
+- 2026-12-14：新增 `greeting` mode（纯问候/能力询问/致谢/告别确定性短路，零 LLM）；router 分类 `temperature=0`；off_topic 话术改友好；pre_race 路由文案不再出现 "None 赛季"。
+- 2026-12-14：`routing` 事件下线，识别结果只写后台日志，前端不再显示"识别为：xx"。
