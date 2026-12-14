@@ -3,6 +3,7 @@
 import json
 import asyncio
 import logging
+import re
 
 from ..llm_client import get_client
 from ..models.schemas import Intent
@@ -41,9 +42,44 @@ _KEYWORD_MODE_MAP = [
     (["赛道", "特点", "是什么", "历史"], "track_info"),
 ]
 
+# ---- 纯问候 / 寒暄 / 能力询问：确定性短路，不走 LLM ----
+# 归一化时去掉所有空白、标点与 emoji（中文/字母/数字保留），再做**整句**锚定匹配，
+# 因此 "你好，帮我分析摩纳哥" 这类带内容的输入不会命中。
+_GREETING_CLEAN_RE = re.compile(r"[\s\W_]+", re.UNICODE)
+
+_GREETING_RE = re.compile(
+    r"^(你好|您好|嗨|哈喽|在吗|有人吗|早上好|下午好|晚上好|早)(呀|啊|呢|哦|喔|哟)?$"
+)
+_GREETING_EN_RE = re.compile(r"^(hi|hello|hey|yo)$")
+_CAPABILITY_RE = re.compile(r"^(你是谁|你能做什么|你会做什么|介绍一下你自己|help|帮助)$")
+_THANKS_RE = re.compile(r"^(谢谢|多谢|感谢|谢谢啦|谢了|thx|thanks|thankyou)$")
+_FAREWELL_RE = re.compile(r"^(再见|拜拜|bye|goodbye)$")
+
+
+def _greeting_kind(prompt: str) -> str | None:
+    """整句是纯问候/寒暄/能力询问时返回类别，否则 None。"""
+    text = _GREETING_CLEAN_RE.sub("", prompt or "").lower()
+    if not text or len(text) > 12:
+        return None
+    if _GREETING_RE.match(text) or _GREETING_EN_RE.match(text):
+        return "hello"
+    if _CAPABILITY_RE.match(text):
+        return "capability"
+    if _THANKS_RE.match(text):
+        return "thanks"
+    if _FAREWELL_RE.match(text):
+        return "farewell"
+    return None
+
 
 async def route_intent(prompt: str, history: list[dict] | None = None) -> Intent:
-    """分类用户 prompt — 先用关键词，再用 LLM。"""
+    """分类用户 prompt — 先问候短路，再关键词，最后 LLM。"""
+    # Step 0: 纯问候/寒暄 → 确定性返回，零 LLM 成本、结果稳定
+    kind = _greeting_kind(prompt)
+    if kind:
+        logger.info(f"Router (greeting) → mode=greeting, kind={kind}")
+        return Intent(mode="greeting", season=None, round=None, params={"kind": kind})
+
     client = get_client()
     prompt_lower = prompt.lower()
 
@@ -79,14 +115,18 @@ async def route_intent(prompt: str, history: list[dict] | None = None) -> Intent
             messages.append({"role": msg.get("role", "user"), "content": str(msg.get("content", ""))})
     messages.append({"role": "user", "content": prompt})
 
+    # 分类任务要稳定：非 reasoner 模型固定 temperature=0（reasoner 不支持该参数）
+    llm_kwargs: dict = {"model": LLM_MODEL, "max_tokens": 128, "messages": messages}
+    if "reasoner" not in LLM_MODEL:
+        llm_kwargs["temperature"] = 0
+
     try:
         response = await retry_async(
             lambda: asyncio.to_thread(
                 client.chat.completions.create,
-                model=LLM_MODEL,
-                max_tokens=128,
-                messages=messages,
+                **llm_kwargs,
             ),
+
             name="router_llm",
             attempts=2,
             base_delay=0.5,

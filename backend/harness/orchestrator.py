@@ -29,7 +29,7 @@ AGENT_FACTORIES = {
     "intake": create_intake,
 }
 
-_OFF_TOPIC_REPLY = """这个问题不在我的赛道上 🏁 我是 **F1 策略助手**，只能聊 F1 和赛车。
+_OFF_TOPIC_REPLY = """这个问题我帮不上忙 🏁 我是 **F1 策略助手**，只聊 F1 和赛车。
 
 可以试试这些：
 
@@ -38,6 +38,35 @@ _OFF_TOPIC_REPLY = """这个问题不在我的赛道上 🏁 我是 **F1 策略�
 - **赛道信息** — "介绍摩纳哥赛道"
 - **F1 知识** — "什么是 DRS"、"2026 赛季现在积分榜怎样"
 """
+
+_GREETING_REPLY = """你好！我是 **F1 策略助手** 🏁 可以帮你做这些：
+
+- **赛前策略分析** — "分析 2026 美国大奖赛的轮胎策略"
+- **赛后复盘** — "总结下刚刚的新加坡大奖赛"
+- **赛道信息** — "介绍摩纳哥赛道"
+- **F1 知识问答** — "什么是 DRS"、"2026 赛季现在积分榜怎样"
+
+想聊哪一场，直接说赛道名或年份就行。
+"""
+
+_THANKS_REPLY = "不客气 🏁 想继续分析哪一场，或者有别的 F1 问题，随时说。"
+
+_FAREWELL_REPLY = "下次见 🏁 想聊 F1 随时回来。"
+
+# greeting mode 的 kind → 固定话术 / 路由提示文案
+_GREETING_REPLIES = {
+    "hello": _GREETING_REPLY,
+    "capability": _GREETING_REPLY,
+    "thanks": _THANKS_REPLY,
+    "farewell": _FAREWELL_REPLY,
+}
+
+_GREETING_LABELS = {
+    "hello": "识别为：问候",
+    "capability": "识别为：功能咨询",
+    "thanks": "识别为：致谢",
+    "farewell": "识别为：告别",
+}
 
 
 async def handle_prompt(
@@ -97,8 +126,16 @@ async def handle_prompt(
             async for event in _drain_with(_run_quick(prompt, event_queue, memory, force_tool=True, history=history), event_queue):
                 yield event
 
+        elif intent.mode == "greeting":
+            # 纯问候/寒暄：确定性短路，固定话术，不启动任何 Agent（零额外 LLM 成本）
+            kind = intent.params.get("kind", "hello")
+            yield {"type": "agent_start", "agent": "scope_guard"}
+            yield {"type": "agent_text", "agent": "scope_guard", "delta": _GREETING_REPLIES.get(kind, _GREETING_REPLY)}
+            yield {"type": "agent_complete", "agent": "scope_guard"}
+
         elif intent.mode == "off_topic":
             # 与 F1 无关：直接短路，固定话术，不启动任何 Agent（零额外 LLM 成本）
+
             yield {"type": "agent_start", "agent": "scope_guard"}
             yield {"type": "agent_text", "agent": "scope_guard", "delta": _OFF_TOPIC_REPLY}
             yield {"type": "agent_complete", "agent": "scope_guard"}
@@ -1014,10 +1051,13 @@ def _routing_message(intent: Intent) -> str:
     """生成路由识别消息。"""
     match intent.mode:
         case "pre_race":
-            race = f"{intent.season} 赛季"
+            # season/round 可能为空（pre_race 的 season 交给 intake 补全），不要拼出 "None 赛季"
+            parts = []
+            if intent.season:
+                parts.append(f"{intent.season} 赛季")
             if intent.round:
-                race += f" 第 {intent.round} 站"
-            return f"识别为：赛前策略分析 · {race}"
+                parts.append(f"第 {intent.round} 站")
+            return f"识别为：赛前策略分析 · {' '.join(parts)}" if parts else "识别为：赛前策略分析"
         case "post_race":
             return "识别为：赛后复盘对比"
         case "track_info":
@@ -1026,6 +1066,9 @@ def _routing_message(intent: Intent) -> str:
             return "识别为：F1 问答"
         case "off_topic":
             return "识别为：非 F1 问题"
+        case "greeting":
+            return _GREETING_LABELS.get(intent.params.get("kind", "hello"), "识别为：问候")
+
         case "follow_up":
             return "识别为：追问"
         case _:
