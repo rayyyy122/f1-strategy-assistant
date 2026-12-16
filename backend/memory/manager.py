@@ -57,49 +57,55 @@ class WorkingMemory:
         }
 
 
-class ShortTermMemory:
-    """短期记忆——对话历史。"""
-
-    def __init__(self, max_turns: int = 20):
-        self.max_turns = max_turns
-        self.messages: list[dict] = []
-
-    def add_user_message(self, text: str):
-        self.messages.append({"role": "user", "content": text})
-        self._trim()
-
-    def add_assistant_message(self, text: str):
-        self.messages.append({"role": "assistant", "content": text})
-        self._trim()
-
-    def get_history(self) -> list[dict]:
-        return list(self.messages)
-
-    def _trim(self):
-        while len(self.messages) > self.max_turns * 2:
-            self.messages = self.messages[2:]
-
-
 class MemoryManager:
-    """统一记忆管理接口。"""
+    """统一记忆管理接口。
+
+    对话历史只有一条读取路径：请求里的 history（前端按会话消息构造）。
+    本类不再保存历史副本，避免与请求历史重复拼接；会话的落盘由
+    session_store 负责，只写不改。
+
+    三种回合的生命周期：
+    - 新分析 start_new_analysis()：上一站的分析结果全部作废，重新跑。
+    - 追问   start_follow_up()：保留上一轮已确认的比赛与分析结果。
+    - 重启恢复：进程内工作记忆为空时，由编排器依据请求历史恢复"已确认的比赛"，
+      但不恢复分析结果 —— 没有结构化结果就如实说明，不虚构。
+    """
 
     def __init__(self):
-        self.short_term = ShortTermMemory()
         self.working = WorkingMemory()
+        self.turn: str = "new"
 
     def new_session(self, session_id: str):
         """开始新会话。"""
         self.working = WorkingMemory(session_id=session_id)
+        self.turn = "new"
+
+    def has_analysis(self) -> bool:
+        """是否还留着上一轮的结构化分析结果（进程内状态，重启后为空）。"""
+        return bool(self.working.agent_outputs)
+
+    def start_new_analysis(self):
+        """开始一轮新的完整分析——上一轮的分析结果作废。"""
+        self.working.clear_analysis()
+        self.turn = "new_analysis"
+
+    def start_follow_up(self):
+        """开始追问——保留上一轮已确认的比赛与分析结果。"""
+        self.turn = "follow_up"
 
     def get_confirmed_race(self) -> dict | None:
         """上一轮已确认的比赛（season + round），没有则 None。"""
         return self.working.confirmed_race()
 
+    def set_confirmed_race(self, season: int, round_num: int, race_name: str | None = None):
+        """记录已确认的比赛上下文（重启恢复时也走这里）。"""
+        intent = dict(self.working.intent or {})
+        intent["season"] = int(season)
+        intent["round"] = int(round_num)
+        if race_name:
+            intent["race_name"] = race_name
+        self.working.intent = intent
+
     def clear_analysis(self):
         """切站时清除上一站的分析结果。"""
         self.working.clear_analysis()
-
-    def start_follow_up(self):
-        """开始追问——保留工作记忆，清空部分短期记忆。"""
-        # 保留上一轮的工作记忆，不清空
-        pass

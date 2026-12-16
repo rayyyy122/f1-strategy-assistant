@@ -123,7 +123,40 @@ def _clear_analysis_if_switched(memory: MemoryManager, season, round_num) -> boo
 def _reset_analysis_for_new_race(memory: MemoryManager, season, round_num) -> None:
     """新一轮完整分析开始前清掉旧分析结果，避免追问时新旧两站混用。"""
     _clear_analysis_if_switched(memory, season, round_num)
-    memory.clear_analysis()
+    memory.start_new_analysis()
+
+
+async def _recover_race_from_history(history: list[dict]) -> dict | None:
+    """工作记忆为空（如服务重启后）时，从对话历史恢复上一轮已确认的比赛。
+
+    只恢复比赛上下文，不恢复分析结果：重启后没有结构化输出可用，
+    追问时必须如实说明，而不是编造上一轮的分析。
+    """
+    from .router import _extract_season_round_from_history
+
+    season, round_num = _extract_season_round_from_history(history)
+    if season is None:
+        return None
+
+    # 优先用最近一条点名赛道的用户消息做赛历权威解析（2026 起静态赛道映射不可用）
+    for msg in reversed(history):
+        if msg.get("role") != "user":
+            continue
+        text = str(msg.get("content", ""))
+        if not _prompt_names_race(text):
+            continue
+        resolved = await _resolve_race_from_prompt(season, text)
+        if resolved:
+            return {
+                "season": int(season),
+                "round": int(resolved["round"]),
+                "race_name": resolved.get("race_name"),
+            }
+        break
+
+    if round_num is not None:
+        return {"season": int(season), "round": int(round_num), "race_name": None}
+    return None
 
 
 async def handle_prompt(
@@ -156,6 +189,18 @@ async def handle_prompt(
     # 否则"那实际结果呢"这类追问会先把上一轮的 season/round 擦掉。
     prev_race = memory.get_confirmed_race()
 
+    # 重启恢复：进程内工作记忆为空时，从请求历史里找回上一轮已确认的比赛
+    if prev_race is None and history:
+        prev_race = await _recover_race_from_history(history)
+        if prev_race:
+            logger.info(
+                f"重启恢复：从历史恢复已确认比赛 {prev_race['season']} R{prev_race['round']}"
+                "（只恢复场次，不恢复分析结果）"
+            )
+            memory.set_confirmed_race(
+                prev_race["season"], prev_race["round"], prev_race.get("race_name")
+            )
+
     intent = await route_intent(prompt, history)
     intent = _inherit_race_context(intent, prompt, prev_race)
     logger.info(f"Router → mode={intent.mode}, season={intent.season}, round={intent.round}")
@@ -182,15 +227,20 @@ async def handle_prompt(
                 yield event
 
         elif intent.mode == "follow_up":
+            # 追问保留上一轮已确认的比赛与分析结果
+            memory.start_follow_up()
             # follow_up 只复用工作记忆里的上游输出，而工作记忆是进程内状态：
-            # 后端重启后、或新进程里打开的旧会话，工作记忆是空的。此时降级为带 history 的
-            # quick_question 照常回答，而不是直接报「没有上下文」。
-            if memory.working.get_agent_outputs():
+            # 后端重启后、或新进程里打开的旧会话，分析结果是空的。此时按可用历史回答，
+            # 并明确告知结构化结果已不在 —— 不虚构上一轮的分析。
+            if memory.has_analysis():
                 async for event in _drain_with(_run_follow_up(intent, prompt, event_queue, memory), event_queue):
                     yield event
             else:
-                logger.info("follow_up 无工作记忆上下文，降级为 quick_question（带 history）")
-                async for event in _drain_with(_run_quick(prompt, event_queue, memory, force_tool=False, history=history), event_queue):
+                logger.info("follow_up 无结构化分析结果（重启或会话切换），按历史回答并说明限制")
+                async for event in _drain_with(
+                    _run_quick(prompt, event_queue, memory, force_tool=False, history=history, degraded_context=True),
+                    event_queue,
+                ):
                     yield event
 
         elif intent.mode == "track_info":
@@ -1043,13 +1093,22 @@ async def _run_follow_up(intent, prompt, event_queue, memory):
     yield {"type": "strategy_card", "strategy": synth_output.data}
 
 
-async def _run_quick(prompt, event_queue, memory, force_tool: bool = False, history: list[dict] | None = None):
+async def _run_quick(
+    prompt,
+    event_queue,
+    memory,
+    force_tool: bool = False,
+    history: list[dict] | None = None,
+    degraded_context: bool = False,
+):
     """快速回答——单 Agent。
 
     Args:
         force_tool: True 表示问的是具体赛道（track_info），强制 Agent 先调用工具；
                    False 表示通用 F1 知识问答（quick_question），Agent 自由决定是否调工具。
         history: 前端传入的最近 N 轮对话历史，用于保持上下文（如"帮我搜索"指代上一轮话题）。
+        degraded_context: True 表示上一轮的结构化分析结果已不在（重启/会话切换），
+                   只能依据历史回答，禁止编造历史里没有的分析数据。
     """
     # quick_question 不是"赛道分析"，给前端一个展示用 label 覆盖徽章文案（track_info 保持默认）
     start_event: dict = {"type": "agent_start", "agent": "race_context"}
@@ -1074,6 +1133,12 @@ async def _run_quick(prompt, event_queue, memory, force_tool: bool = False, hist
             "「积分榜/规则变化/转会动态」类非赛历时效问题 → 规则 C2 调 web_search；"
             "如果之前轮对话已经提到具体话题且用户说「帮我搜索」「就搜这个」，请结合上文话题构造搜索词，不要要求用户重复说明。"
             "用清晰的中文 Markdown 回答，不要使用 JSON 格式。"
+        )
+    if degraded_context:
+        task += (
+            " 注意：上一轮的结构化策略分析结果已不在（服务重启或会话切换）。"
+            "只能依据对话历史回答；历史里没有的数据不要编造，"
+            "信息不足就直说，并建议用户重新做一次赛前分析。"
         )
     context = {"task": task, "prompt": prompt, "history": history or []}
     output = await agent.run(context, event_queue, force_first_tool_call=force_tool)

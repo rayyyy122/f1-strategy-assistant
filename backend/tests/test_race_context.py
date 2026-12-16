@@ -192,12 +192,118 @@ def test_post_race_no_silent_inherit():
     )
 
 
+# ---- 5. M0-2 记忆生命周期 ----
+
+def test_memory_lifecycle():
+    print("test_memory_lifecycle")
+    m = memory_with_race(2026, 8)
+    check("有分析结果", m.has_analysis() is True)
+
+    m.start_follow_up()
+    check("追问保留分析结果", m.has_analysis() and m.turn == "follow_up")
+    check("追问保留已确认比赛", m.get_confirmed_race()["round"] == 8)
+
+    m.start_new_analysis()
+    check("新分析清空分析结果", m.has_analysis() is False and m.turn == "new_analysis")
+    check("新分析保留已确认比赛", m.get_confirmed_race()["round"] == 8)
+
+    m2 = MemoryManager()
+    check("新会话无分析结果", m2.has_analysis() is False)
+    check("没有 ShortTermMemory 历史副本", not hasattr(m2, "short_term"))
+
+
+def test_recover_race_from_history():
+    print("test_recover_race_from_history")
+    history = [
+        {"role": "user", "content": "分析 2026 摩纳哥大奖赛的策略"},
+        {"role": "agent", "content": "摩纳哥单圈纪录 1:12.909（Hamilton, 2021）"},
+    ]
+
+    async def fake_resolve(season, prompt):
+        return {"round": 6, "race_name": "Monaco Grand Prix"}
+
+    original = orch._resolve_race_from_prompt
+    orch._resolve_race_from_prompt = fake_resolve
+    try:
+        recovered = asyncio.run(orch._recover_race_from_history(history))
+    finally:
+        orch._resolve_race_from_prompt = original
+
+    check("从历史恢复场次", recovered == {"season": 2026, "round": 6, "race_name": "Monaco Grand Prix"}, str(recovered))
+
+    empty = asyncio.run(orch._recover_race_from_history([{"role": "user", "content": "你好"}]))
+    check("历史里没有比赛时返回 None", empty is None, str(empty))
+
+
+def test_handle_prompt_restart_recovery():
+    print("test_handle_prompt_restart_recovery")
+    history = [{"role": "user", "content": "分析 2026 摩纳哥大奖赛的策略"}]
+    m = MemoryManager()  # 模拟重启后的空工作记忆
+    seen: dict = {}
+
+    async def fake_route(prompt, history=None):
+        return Intent(mode="post_race", season=2026, round=None)
+
+    async def fake_resolve(season, prompt):
+        return {"round": 6, "race_name": "Monaco Grand Prix"}
+
+    async def fake_post_race(intent, prompt, event_queue, memory):
+        seen["round"] = intent.round
+        yield {"type": "comparison_card", "comparison": {}}
+
+    original = (orch.route_intent, orch._resolve_race_from_prompt, orch._run_post_race)
+    orch.route_intent, orch._resolve_race_from_prompt, orch._run_post_race = fake_route, fake_resolve, fake_post_race
+    try:
+        async def run():
+            async for _ in orch.handle_prompt("那实际结果呢？", history, m):
+                pass
+
+        asyncio.run(run())
+    finally:
+        orch.route_intent, orch._resolve_race_from_prompt, orch._run_post_race = original
+
+    check("重启后追问沿用历史里的场次", seen.get("round") == 6, f"got {seen.get('round')}")
+    check("恢复的场次写回工作记忆", m.get_confirmed_race() is not None)
+    check("重启后不恢复分析结果", m.has_analysis() is False)
+
+
+def test_follow_up_without_analysis_is_degraded():
+    print("test_follow_up_without_analysis_is_degraded")
+    m = MemoryManager()
+    seen: dict = {}
+
+    async def fake_route(prompt, history=None):
+        return Intent(mode="follow_up", season=None, round=None)
+
+    async def fake_quick(prompt, event_queue, memory, force_tool=False, history=None, degraded_context=False):
+        seen["degraded"] = degraded_context
+        yield {"type": "agent_text", "agent": "race_context", "delta": "ok"}
+
+    original = (orch.route_intent, orch._run_quick)
+    orch.route_intent, orch._run_quick = fake_route, fake_quick
+    try:
+        async def run():
+            async for _ in orch.handle_prompt("为什么选硬胎？", [], m):
+                pass
+
+        asyncio.run(run())
+    finally:
+        orch.route_intent, orch._run_quick = original
+
+    check("无分析结果时走降级回答", seen.get("degraded") is True, str(seen))
+    check("追问回合已标记", m.turn == "follow_up")
+
+
 if __name__ == "__main__":
     test_inherit_race_context()
     test_memory_helpers()
     test_switch_detection()
     test_handle_prompt_keeps_previous_context()
     test_post_race_no_silent_inherit()
+    test_memory_lifecycle()
+    test_recover_race_from_history()
+    test_handle_prompt_restart_recovery()
+    test_follow_up_without_analysis_is_degraded()
     print()
     if FAILURES:
         print(f"{len(FAILURES)} 项失败：")
