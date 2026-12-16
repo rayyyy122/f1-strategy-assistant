@@ -20,6 +20,8 @@ class AgentOutput:
     agent_name: str
     data: dict
     raw_text: str = ""
+    # 本次运行实际调用过的工具证据（工具名/来源/时间/入参/结构化结果）
+    tool_evidence: list[dict] = field(default_factory=list)
 
 
 class AgentError(Exception):
@@ -43,6 +45,7 @@ class BaseAgent:
     def __init__(self, config: AgentConfig):
         self.config = config
         self.client = get_client()
+        self.tool_evidence: list[dict] = []
 
     async def run(
         self,
@@ -128,6 +131,7 @@ class BaseAgent:
                     agent_name=self.config.name,
                     data=data,
                     raw_text=content,
+                    tool_evidence=list(self.tool_evidence),
                 )
 
             elif finish_reason == "tool_calls":
@@ -303,6 +307,18 @@ class BaseAgent:
             except Exception as e:  # noqa: BLE001
                 logger.exception(f"Tool {tool_name} crashed")
                 result = {"error": f"tool execution failed: {e}"}
+
+            # 记录工具证据（工具名/来源/时间/入参/结构化结果），供轨迹与数字溯源使用
+            from ..memory.evidence import build_evidence_record
+
+            self.tool_evidence.append(
+                build_evidence_record(
+                    agent=self.config.name,
+                    tool=tool_name,
+                    params=args,
+                    result=result,
+                )
+            )
 
             # 完整结果给 API；截断版本只用于日志
             try:

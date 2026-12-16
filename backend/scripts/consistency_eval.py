@@ -15,11 +15,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from backend.eval.consistency import (  # noqa: E402
-    NA, PASS, FAIL, WARN, RULES, describe_trace, evaluate_trace,
+    NA, PASS, FAIL, WARN, UNVERIFIABLE, RULES, describe_trace, evaluate_trace,
 )
 from backend.config import TRACE_DIR  # noqa: E402
 
-_ICON = {PASS: "PASS", WARN: "WARN", FAIL: "FAIL", NA: "----"}
+_ICON = {PASS: "PASS", WARN: "WARN", FAIL: "FAIL", NA: "----", UNVERIFIABLE: "UNVF"}
 
 
 def parse_trace_text(text: str) -> dict | None:
@@ -93,12 +93,13 @@ def main() -> None:
     print(f"平均自洽分: {sum(scores) / len(scores):.1f}")
     print(f"最低 / 最高: {min(scores):.1f} / {max(scores):.1f}")
 
-    print("\n各规则触发率（fail / warn / na）:")
+    print("\n各规则触发率（fail / warn / na / 无法核验）:")
     for rule_id, name, _, scored, _ in RULES:
         statuses = [r.status for rep in reports for r in rep.results if r.rule_id == rule_id]
         n = len(statuses)
         print(f"  {rule_id} {name:<14} fail {statuses.count(FAIL) / n * 100:5.0f}%  "
-              f"warn {statuses.count(WARN) / n * 100:5.0f}%  na {statuses.count(NA) / n * 100:5.0f}%")
+              f"warn {statuses.count(WARN) / n * 100:5.0f}%  na {statuses.count(NA) / n * 100:5.0f}%  "
+              f"无法核验 {statuses.count(UNVERIFIABLE) / n * 100:5.0f}%")
 
     if args.json:
         out = Path(args.json)

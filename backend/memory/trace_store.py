@@ -17,6 +17,7 @@ def save_trace(
     agent_outputs: dict[str, dict],
     final_prediction: dict,
     trace_id: str | None = None,
+    evidence: list[dict] | None = None,
 ) -> str:
     """保存一条完整的规划轨迹。
 
@@ -38,6 +39,9 @@ def save_trace(
         "state": state,
         "agent_outputs": agent_outputs,
         "final_prediction": final_prediction,
+        # 工具证据：工具名 / 来源 / 调用时间 / 入参 / 结构化结果。
+        # 旧轨迹没有这个字段，评估端按「无法核验」处理。
+        "evidence": evidence or [],
         "actual_outcome": None,
         "reward": None,
     }

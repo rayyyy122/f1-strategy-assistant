@@ -16,6 +16,7 @@ from ..agents.synthesis import create_agent as create_synthesis
 from ..agents.intake import create_agent as create_intake
 from ..memory.manager import MemoryManager
 from ..memory.trace_store import save_trace
+from ..memory.evidence import collect_evidence
 from ..models.schemas import Intent
 
 logger = get_logger(__name__)
@@ -730,6 +731,7 @@ async def _run_pre_race(
         state=state,
         agent_outputs=agent_outputs,
         final_prediction=synth_output.data,
+        evidence=collect_evidence(rc_output, tire_output, comp_output, synth_output),
     )
     logger.info(f"轨迹已保存: {trace_id}")
 

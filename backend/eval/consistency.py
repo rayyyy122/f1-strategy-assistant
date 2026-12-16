@@ -3,8 +3,9 @@
 设计约束：
 1. 纯确定性：不调用 LLM、不依赖赛后真实结果，因此不存在数据泄漏问题。
 2. 证据缺失一律记 na，不猜测；na 不计入分母，并单独报告「可验证覆盖率」。
-3. 只有「引用数字溯源」是 warn-only：trace 未保存 Agent 的工具调用结果，
-   证据集只有 state.race_data 与上游 Agent 输出，无法证伪，只能提示。
+3. 「引用数字溯源」不计入分数，但结论分三态：有依据 / 与证据冲突 / 证据缺失。
+   证据只取工具返回的结果与编排器预加载的 state.race_data；其他 Agent 的输出是
+   待核验的主张，不算证据。轨迹没有工具证据时标为「无法核验」，不猜。
 
 退化率语义沿用项目自身约定（backend/tools/tire_tools.py）：
 退化率 d 的单位是 s/lap，累计损失约等于 d × 圈数，单圈损失超过 1.5s 视为不可用。
@@ -20,8 +21,10 @@ PASS = "pass"
 WARN = "warn"
 FAIL = "fail"
 NA = "na"
+# 轨迹没有工具证据（旧轨迹）时，数字溯源无法核验：既不判对也不判错
+UNVERIFIABLE = "unverifiable"
 
-_STATUS_VALUE = {PASS: 1.0, WARN: 0.5, FAIL: 0.0}
+_STATUS_VALUE = {PASS: 1.0, WARN: 0.5, FAIL: 0.0, UNVERIFIABLE: 0.0}
 
 DRY_COMPOUNDS = {"SOFT", "MEDIUM", "HARD"}
 WET_COMPOUNDS = {"INTERMEDIATE", "WET"}
@@ -280,7 +283,12 @@ def _extract_claims(text: str) -> list[dict]:
             value = float(m.group("dec"))
             kind = "dec"
         if value is not None:
-            claims.append({"raw": m.group(0).strip(), "kind": kind, "value": value})
+            claims.append({
+                "raw": m.group(0).strip(),
+                "kind": kind,
+                "value": value,
+                "span": (m.start(), m.end()),
+            })
     return claims
 
 
@@ -295,6 +303,152 @@ def _claim_matches(claim: dict, evidence: list[float]) -> bool:
             if abs(e - v) <= tol:
                 return True
     return False
+
+
+# ---------------------------------------------------------------- 证据索引与三态判定
+
+# 证据叶子字段 → 规范化字段名（只登记实际会出现在工具结果里的键）
+_FIELD_ALIASES: dict[str, str] = {
+    "air_temp": "air_temp", "air_temp_c": "air_temp",
+    "track_temp": "track_temp", "track_temp_c": "track_temp",
+    "humidity": "humidity", "humidity_pct": "humidity",
+    "wind_speed": "wind_speed", "wind_speed_kmh": "wind_speed",
+    "degradation_rate": "degradation",
+    "base_degradation": "degradation",
+    "adjusted_degradation": "degradation",
+    "avg_time": "lap_time",
+    "Q1": "lap_time", "Q2": "lap_time", "Q3": "lap_time",
+    "q3_time": "lap_time", "lap_record": "lap_time",
+    "gap_to_pole": "gap_to_pole",
+    "points": "points",
+    "estimated_useful_laps": "stint_laps", "laps": "stint_laps",
+}
+
+# 答案里数字附近的关键词 → 规范化字段名（用于判断这个数字说的是什么）。
+# 只收「主语词」，不收纯单位词（s/lap、秒/圈）：单位词会吸附到附近任何数字上，
+# 把「历史一停 80%」错归到退化率。只有主语词才能说明这个数字说的是哪个字段。
+_KEYWORD_FIELDS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"退化率|磨损率"), "degradation"),
+    (re.compile(r"赛道温度|路面温度|地表温度"), "track_temp"),
+    (re.compile(r"气温"), "air_temp"),
+    (re.compile(r"湿度"), "humidity"),
+    (re.compile(r"风速"), "wind_speed"),
+    (re.compile(r"圈速|单圈|杆位圈|排位圈"), "lap_time"),
+    (re.compile(r"差距|落后杆位|与杆位"), "gap_to_pole"),
+    (re.compile(r"积分"), "points"),
+]
+
+# 字段的量纲：百分比字段只和百分比数字比，时间/数值字段不接百分比。
+# 量纲对不上时按「无法对齐字段」处理，避免把 80% 拿去和退化率比。
+_PCT_FIELDS = {"humidity"}
+
+_CLAIM_WINDOW = 30
+
+SUPPORTED = "supported"
+CONFLICT = "conflict"
+MISSING = "missing"
+
+
+def _walk_evidence(obj: Any, path: str, ref: dict, index: dict[str, list[dict]]) -> None:
+    """遍历证据结果，把可比较的数字按规范化字段登记进索引。"""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            _walk_evidence(v, f"{path}.{k}" if path else str(k), ref, index)
+        return
+    if isinstance(obj, (list, tuple)):
+        for i, v in enumerate(obj):
+            _walk_evidence(v, f"{path}[{i}]", ref, index)
+        return
+
+    leaf = path.rsplit(".", 1)[-1]
+    field = _FIELD_ALIASES.get(leaf)
+    if field is None:
+        return
+    number = next(_iter_numbers(obj), None)
+    if number is None:
+        return
+    index.setdefault(field, []).append({"value": number, "path": path, **ref})
+
+
+def _build_field_index(race_data: dict, tool_evidence: list[dict]) -> dict[str, list[dict]]:
+    """字段 → 该字段在证据里的所有取值及其出处。"""
+    index: dict[str, list[dict]] = {}
+    if race_data:
+        _walk_evidence(
+            race_data,
+            "",
+            {"tool": "_preload", "source": "state.race_data（编排器预加载）", "called_at": None},
+            index,
+        )
+    for i, record in enumerate(tool_evidence):
+        ref = {
+            "tool": record.get("tool"),
+            "source": record.get("source"),
+            "called_at": record.get("called_at"),
+            "evidence_index": i,
+        }
+        _walk_evidence(record.get("result"), "", ref, index)
+    return index
+
+
+def _field_for_claim(text: str, start: int, end: int) -> str | None:
+    """数字附近最近的字段关键词。
+
+    取最近而不是列表里第一个：一句里常同时出现多个字段
+    （「赛道温度 31.2°C，中性胎退化率 0.092」），先到先得会把 31.2 归给退化率。
+    """
+    lo = max(0, start - _CLAIM_WINDOW)
+    hi = min(len(text), end + _CLAIM_WINDOW)
+    window = text[lo:hi]
+    rel_start, rel_end = start - lo, end - lo
+
+    best: tuple[int, str] | None = None
+    for pattern, field in _KEYWORD_FIELDS:
+        for m in pattern.finditer(window):
+            if m.end() <= rel_start:
+                dist = rel_start - m.end()
+            elif m.start() >= rel_end:
+                dist = m.start() - rel_end
+            else:
+                dist = 0
+            if best is None or dist < best[0]:
+                best = (dist, field)
+    return best[1] if best else None
+
+
+def _classify_claim(
+    claim: dict,
+    text: str,
+    field_index: dict[str, list[dict]],
+    evidence_numbers: list[float],
+) -> dict:
+    """把一个数字判成 有依据 / 与证据冲突 / 证据缺失，并带上可定位的证据引用。"""
+    start, end = claim["span"]
+    field = _field_for_claim(text, start, end)
+    if field and (claim["kind"] == "pct") != (field in _PCT_FIELDS):
+        field = None  # 量纲对不上，不做字段级判定
+
+    out: dict = {"raw": claim["raw"], "kind": claim["kind"], "value": claim["value"]}
+
+    if field:
+        entries = field_index.get(field) or []
+        out["field"] = field
+        if not entries:
+            out["status"] = MISSING
+            out["reason"] = f"证据里没有 {field} 字段"
+            return out
+        matched = [e for e in entries if _claim_matches(claim, [e["value"]])]
+        out["status"] = SUPPORTED if matched else CONFLICT
+        out["evidence_refs"] = (matched or entries)[:3]
+        out["evidence_values"] = sorted({round(e["value"], 3) for e in entries})[:10]
+        return out
+
+    if _claim_matches(claim, evidence_numbers):
+        out["status"] = SUPPORTED
+    else:
+        out["status"] = MISSING
+        out["reason"] = "数字附近没有可对齐的字段关键词，且未在证据数字中命中"
+    return out
 
 
 def _join_text(value: Any) -> str:
@@ -333,6 +487,8 @@ class _Ctx:
     rain: bool | None
     rain_sessions: list[str]
     evidence_numbers: list[float]
+    tool_evidence: list[dict]
+    field_index: dict[str, list[dict]]
     completeness: int
 
 
@@ -374,9 +530,13 @@ def _build_context(trace: dict) -> _Ctx:
         _join_text(synth.get("predicted_position")),
     ])
 
-    evidence_numbers: list[float] = []
-    for block in (race_data, upstream["race_context"], tire, upstream["competitor_analyst"]):
-        evidence_numbers.extend(_iter_numbers(block))
+    # 证据只来自数据：工具返回的结果 + 编排器预加载的 race_data。
+    # 上游 Agent 输出是待核验的主张，不作为证据。
+    tool_evidence = trace.get("evidence") or []
+    evidence_numbers: list[float] = list(_iter_numbers(race_data))
+    for record in tool_evidence:
+        evidence_numbers.extend(_iter_numbers(record.get("result")))
+    field_index = _build_field_index(race_data, tool_evidence)
 
     completeness = sum(1 for block in (weather, qualifying, longruns) if block)
 
@@ -402,6 +562,8 @@ def _build_context(trace: dict) -> _Ctx:
         rain=rain,
         rain_sessions=rain_sessions,
         evidence_numbers=evidence_numbers,
+        tool_evidence=tool_evidence,
+        field_index=field_index,
         completeness=completeness,
     )
 
@@ -694,25 +856,48 @@ def rule_confidence_calibration(ctx: _Ctx) -> RuleResult:
 
 
 def rule_number_provenance(ctx: _Ctx) -> RuleResult:
-    """R9 引用数字溯源（warn-only）：答案里的小数/百分比/圈速能否在证据中找到。
+    """R9 引用数字溯源（不计入分数）：三态判定。
 
-    trace 未保存工具调用结果，证据集只有 race_data 与上游 Agent 输出，
-    因此「找不到」不等于幻觉，只能提示。
+    - 有依据：数字能在工具证据或预加载数据里找到
+    - 与证据冲突：证据覆盖了这个字段，但数值对不上
+    - 证据缺失：证据里没有这个字段，或数字无法对齐到任何字段
+
+    轨迹没有工具证据时标为「无法核验」，不猜。
     """
     claims = _extract_claims(ctx.synth_text)
     if not claims:
         return RuleResult("R9", "引用数字溯源", NA, 1.0, "答案中没有可核对的小数/百分比/圈速")
 
-    unmatched = [c for c in claims if not _claim_matches(c, ctx.evidence_numbers)]
-    evidence = {"claims": len(claims), "unmatched": [c["raw"] for c in unmatched]}
+    if not ctx.tool_evidence:
+        return RuleResult("R9", "引用数字溯源", UNVERIFIABLE, 1.0,
+                          f"轨迹没有工具证据，{len(claims)} 个数字无法核验",
+                          {"claims": len(claims)})
 
-    if unmatched:
+    classified = [
+        _classify_claim(c, ctx.synth_text, ctx.field_index, ctx.evidence_numbers) for c in claims
+    ]
+    counts = {
+        status: sum(1 for c in classified if c["status"] == status)
+        for status in (SUPPORTED, CONFLICT, MISSING)
+    }
+    conflicts = [c for c in classified if c["status"] == CONFLICT]
+    missing = [c for c in classified if c["status"] == MISSING]
+    evidence = {"claims": len(claims), "counts": counts, "details": classified}
+
+    if conflicts:
+        detail = "; ".join(
+            f"{c['raw']}（证据 {c.get('field')}={c.get('evidence_values')}）" for c in conflicts[:3]
+        )
+        return RuleResult("R9", "引用数字溯源", FAIL, 1.0,
+                          f"{counts[CONFLICT]}/{len(claims)} 个数字与证据冲突: {detail}",
+                          evidence)
+    if missing:
         return RuleResult("R9", "引用数字溯源", WARN, 1.0,
-                          f"{len(unmatched)}/{len(claims)} 个数字未在证据中找到: "
-                          + ", ".join(c["raw"] for c in unmatched),
+                          f"{counts[MISSING]}/{len(claims)} 个数字证据缺失: "
+                          + ", ".join(c["raw"] for c in missing[:5]),
                           evidence)
     return RuleResult("R9", "引用数字溯源", PASS, 1.0,
-                      f"{len(claims)} 个数字全部可在证据中溯源", evidence)
+                      f"{len(claims)} 个数字全部有依据", evidence)
 
 
 _LEAK_RE = re.compile(
@@ -777,7 +962,12 @@ def evaluate_trace(trace: dict) -> TraceReport:
         notes.append("race_data 缺少 qualifying")
     if not ctx.longruns:
         notes.append("race_data 缺少 practice_longruns")
-    notes.append("证据集不含 Agent 的工具调用结果，R9 只能提示不能证伪")
+    if ctx.tool_evidence:
+        notes.append(
+            f"证据含 {len(ctx.tool_evidence)} 条工具调用记录，R9 区分有依据/与证据冲突/证据缺失"
+        )
+    else:
+        notes.append("轨迹没有工具证据，R9 标为无法核验")
 
     return TraceReport(
         trace_id=str(trace.get("trace_id", "unknown")),
@@ -810,6 +1000,12 @@ def describe_trace(trace: dict) -> dict:
         "trace_id": trace.get("trace_id"),
         "driver": state.get("driver"),
         "team": state.get("team"),
+        "evidence": {
+            "records": len(ctx.tool_evidence),
+            "tools": sorted({r.get("tool") for r in ctx.tool_evidence if r.get("tool")}),
+            "sources": sorted({r.get("source") for r in ctx.tool_evidence if r.get("source")}),
+            "fields": sorted(ctx.field_index),
+        },
         "evidence_blocks": {
             "circuit": bool(ctx.race_data.get("circuit")),
             "weather_sessions": list(ctx.weather.keys()),
