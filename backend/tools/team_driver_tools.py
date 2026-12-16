@@ -475,8 +475,14 @@ async def _lookup_race(season: int, query: str = "") -> dict[str, Any]:
             pass
 
     # 文本模糊匹配 — 用赛道工具的别名表反查 country/locality
-    from .circuit_tools import _resolve_track_key
+    from .circuit_tools import _resolve_track_key, _TRACK_PROFILES
     key = _resolve_track_key(query)
+    # 知识库 key（如 britain）与赛历里的英文名（British Grand Prix / Silverstone Circuit）
+    # 对不上，单靠 key 子串匹配会漏；用知识库里的赛道名/地点/国家做精确匹配。
+    profile = _TRACK_PROFILES.get(key) if key else None  # TrackInfo 模型，用属性取值
+    p_circuit = _norm(getattr(profile, "circuit_name", ""))
+    p_locality = _norm(getattr(profile, "locality", ""))
+    p_country = _norm(getattr(profile, "country", ""))
 
     candidates: list[tuple[int, dict]] = []  # (score, race)
     for r in races:
@@ -493,6 +499,12 @@ async def _lookup_race(season: int, query: str = "") -> dict[str, Any]:
             score += 2
         if key and key.lower() in race_name + country + circuit_name:
             score += 5
+        if p_circuit and circuit_name == p_circuit:
+            score += 6
+        if p_locality and locality == p_locality:
+            score += 5
+        if p_country and country == p_country:
+            score += 2
 
         if score > 0:
             candidates.append((score, r))

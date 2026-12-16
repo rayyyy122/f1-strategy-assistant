@@ -69,6 +69,63 @@ _GREETING_LABELS = {
 }
 
 
+# 需要沿用上一轮比赛上下文的模式（追问 / 赛后复盘）
+_CONTINUATION_MODES = ("post_race", "follow_up")
+
+
+def _prompt_names_race(prompt: str) -> bool:
+    """prompt 是否点名了具体比赛（赛道名或显式轮次）。"""
+    from ..tools.circuit_tools import _resolve_track_key
+
+    if _resolve_track_key(prompt):
+        return True
+    return bool(re.search(r"第\s*\d+\s*站|round\s*\d+|\b[rR]\s*\d+\b", prompt))
+
+
+def _inherit_race_context(intent: Intent, prompt: str, prev_race: dict | None) -> Intent:
+    """追问/复盘沿用上一轮已确认的比赛；用户明确指定的新比赛优先。
+
+    router 在本轮没给轮次时（例如 2026 赛季静态赛道映射失效、或 LLM 没填），
+    用上一轮已确认的 season+round 兜底，避免"那实际结果呢"退化成澄清或落到别的场次。
+    """
+    if not prev_race or intent.mode not in _CONTINUATION_MODES:
+        return intent
+
+    explicit_year = bool(re.search(r"20\d{2}", prompt))
+    if not explicit_year and intent.season != prev_race["season"]:
+        logger.info(
+            f"上下文继承：{intent.mode} season={intent.season} → 上一轮已确认的 {prev_race['season']}"
+        )
+        intent.season = prev_race["season"]
+
+    if intent.season == prev_race["season"] and not _prompt_names_race(prompt):
+        if intent.round != prev_race["round"]:
+            logger.info(
+                f"上下文继承：{intent.mode} round={intent.round} → 上一轮已确认的 R{prev_race['round']}"
+            )
+        intent.round = prev_race["round"]
+        intent.race_name = intent.race_name or prev_race.get("race_name")
+    return intent
+
+
+def _clear_analysis_if_switched(memory: MemoryManager, season, round_num) -> bool:
+    """本轮场次与上一轮已确认的不同（切站）时，清掉上一站的分析结果。"""
+    prev = memory.get_confirmed_race()
+    if not prev or (prev["season"], prev["round"]) == (int(season), int(round_num)):
+        return False
+    logger.info(
+        f"切站：{prev['season']} R{prev['round']} → {season} R{round_num}，清除上一站分析结果"
+    )
+    memory.clear_analysis()
+    return True
+
+
+def _reset_analysis_for_new_race(memory: MemoryManager, season, round_num) -> None:
+    """新一轮完整分析开始前清掉旧分析结果，避免追问时新旧两站混用。"""
+    _clear_analysis_if_switched(memory, season, round_num)
+    memory.clear_analysis()
+
+
 async def handle_prompt(
     prompt: str,
     history: list[dict] | None = None,
@@ -95,7 +152,12 @@ async def handle_prompt(
     start_output = token_tracker.total_output
 
     # ---- Step 0: 路由 ----
+    # 先取上一轮已确认的比赛，再路由。本轮意图要等场次确认后才写回工作记忆，
+    # 否则"那实际结果呢"这类追问会先把上一轮的 season/round 擦掉。
+    prev_race = memory.get_confirmed_race()
+
     intent = await route_intent(prompt, history)
+    intent = _inherit_race_context(intent, prompt, prev_race)
     logger.info(f"Router → mode={intent.mode}, season={intent.season}, round={intent.round}")
 
     # 路由识别结果只写后台日志，不再作为 SSE 事件下发给前端（用户不需要看到内部模式名）
@@ -103,8 +165,6 @@ async def handle_prompt(
     logger.info(
         f"Router → {routing_msg} (mode={intent.mode}, season={intent.season}, round={intent.round})"
     )
-
-    memory.working.intent = intent.model_dump()
 
     # ---- 根据 mode 分发 ----
     # 使用 drain helper 在 Agent 执行时同步抽取 event_queue 的流式事件
@@ -501,6 +561,9 @@ async def _run_pre_race(
         yield {"type": "error", "message": "请指定比赛。例如：'分析2024摩纳哥大奖赛的策略'"}
         return
 
+    # 新一轮完整分析会重写全部上游输出：先清掉旧结果，避免追问时新旧两站混用
+    _reset_analysis_for_new_race(memory, season, round_num)
+
     # Step 1: 加载数据
     yield {"type": "progress", "step": "loading", "message": f"正在加载 {season} R{round_num} 比赛数据..."}
     race_data = await _load_race_data(season, round_num)
@@ -683,14 +746,19 @@ async def _run_post_race(intent, prompt, event_queue, memory):
         race_name = resolved.get("race_name") or race_name
 
     # 同会话上一轮比赛继承（如"那实际结果如何"这类追问）
-    if round_num is None:
-        prev = memory.working.intent or {}
-        if prev.get("round") and prev.get("season") in (None, season):
-            round_num = int(prev["round"])
+    # 用户点名了某一场但赛历解析不出来时，不能静默沿用上一站 —— 宁可澄清。
+    names_race = _prompt_names_race(prompt)
+    if round_num is None and names_race:
+        logger.info("post_race: prompt 点名了比赛但赛历未解析出轮次，不沿用上一轮，改为澄清")
+    elif round_num is None:
+        prev_race = memory.get_confirmed_race()
+        if prev_race and prev_race["season"] == season:
+            round_num = prev_race["round"]
+            race_name = race_name or prev_race.get("race_name")
             logger.info(f"post_race: 从会话上下文继承 R{round_num}")
 
-    # "刚刚/最近/上一场" → 最近一场已完赛
-    if round_num is None and any(w in prompt for w in ("刚刚", "最近", "上一场", "最新", "刚结束")):
+    # "刚刚/最近/上一场" → 最近一场已完赛（点名了具体比赛时不走时间指代）
+    if round_num is None and not names_race and any(w in prompt for w in ("刚刚", "最近", "上一场", "最新", "刚结束")):
         recent = await _latest_completed_race(season)
         if recent:
             round_num = recent["round"]
@@ -707,6 +775,9 @@ async def _run_post_race(intent, prompt, event_queue, memory):
             "message": "你想复盘哪一场比赛？",
         }
         return
+
+    # 切站时清掉上一站的分析结果，避免后续追问引用上一站的进站窗口
+    _clear_analysis_if_switched(memory, season, round_num)
 
     # 更新会话上下文，供后续追问继承
     intent.season = season
@@ -795,7 +866,7 @@ async def _run_post_race(intent, prompt, event_queue, memory):
         )
     summary_context = {"task": task, "prompt": prompt}
     summary_output = await summary_agent.run(summary_context, event_queue)
-    memory.working.set_agent_output("synthesis", summary_output)
+    # 复盘总结不写进工作记忆的 agent_outputs：否则后续追问会把复盘文字当成上一轮的策略分析
     yield {"type": "agent_complete", "agent": "synthesis", "output": summary_output.data}
 
     logger.info(f"Post-race 复盘完成: {season} R{round_num}")
@@ -1006,7 +1077,8 @@ async def _run_quick(prompt, event_queue, memory, force_tool: bool = False, hist
         )
     context = {"task": task, "prompt": prompt, "history": history or []}
     output = await agent.run(context, event_queue, force_first_tool_call=force_tool)
-    memory.working.set_agent_output("race_context", output)
+    # 快问答案不写进工作记忆的 agent_outputs：否则会覆盖上一轮赛前分析的上游输出，
+    # 让随后的追问拿问答文字当比赛分析用。答案本身已持久化在会话消息里。
     yield {"type": "agent_complete", "agent": "race_context", "output": output.data}
 
 

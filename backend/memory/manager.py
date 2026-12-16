@@ -16,6 +16,31 @@ class WorkingMemory:
     agent_outputs: dict[str, Any] = field(default_factory=dict)
     final_strategy: dict | None = None
 
+    def confirmed_race(self) -> dict | None:
+        """上一轮已确认的比赛上下文；season 与 round 都确定时才返回。"""
+        intent = self.intent or {}
+        season = intent.get("season")
+        round_num = intent.get("round")
+        if not season or not round_num:
+            return None
+        try:
+            season, round_num = int(season), int(round_num)
+        except (TypeError, ValueError):
+            return None
+        return {
+            "season": season,
+            "round": round_num,
+            "race_name": intent.get("race_name"),
+            "team": intent.get("team"),
+            "driver": intent.get("driver"),
+        }
+
+    def clear_analysis(self):
+        """清掉上一站的分析结果，保留已确认的比赛上下文（intent）。"""
+        self.agent_outputs.clear()
+        self.race_data = {}
+        self.final_strategy = None
+
     def set_agent_output(self, agent_name: str, output: Any):
         self.agent_outputs[agent_name] = output
 
@@ -65,6 +90,14 @@ class MemoryManager:
     def new_session(self, session_id: str):
         """开始新会话。"""
         self.working = WorkingMemory(session_id=session_id)
+
+    def get_confirmed_race(self) -> dict | None:
+        """上一轮已确认的比赛（season + round），没有则 None。"""
+        return self.working.confirmed_race()
+
+    def clear_analysis(self):
+        """切站时清除上一站的分析结果。"""
+        self.working.clear_analysis()
 
     def start_follow_up(self):
         """开始追问——保留工作记忆，清空部分短期记忆。"""
