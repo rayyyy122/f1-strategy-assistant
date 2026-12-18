@@ -1,19 +1,27 @@
-"""长期记忆存储（Phase 1 / M1-1）——用户明确纠正的持久化，带归属隔离。
+"""长期记忆存储（Phase 1）——用户明确纠正的持久化，带归属隔离。
 
-只负责「存与隔离」，不做内容校验（M1-2）、检索注入（M1-3）与用户控制（M1-4）。
+M1-1：存储与隔离。M1-2：种类（个人偏好 / 比赛事实）、状态（生效 / 待核 / 已替代 /
+已撤销）、来源、用户原话、工具证据、属性、适用范围与冲突引用。内容校验、事实核验与
+冲突判定在 write_guard 里；这里只守存储层不变量。
 
 设计要点：
 - 归属（owner_id）来自请求的 X-Client-Id。它是浏览器 localStorage 里的匿名 id，
   由客户端提供、没有鉴权：隔离能防「串号」，不能防伪造；换浏览器或清掉
   localStorage 就成了新用户，旧记忆取不回来。
+- Phase 1 所有记忆都按 owner_id 隔离，已核验的比赛事实也不跨用户共享。
+  以后若建公共事实库，只能由系统独立查权威数据源并核验后写入，且不得复制
+  这里的 utterance（用户原话）、source_session_id（来源会话）与 owner_id。
 - 归属无法确定（owner_id 为空）时，个人记忆整体停用：读、写、改、删全部拒绝，
   不设「匿名共享桶」，避免把不同人的纠正混在一起。
 - 读、改、删一律按 (id, owner_id) 过滤；归属不符等同于不存在，不泄露存在性。
 - 每条记录写入时间与有效期；过期记录默认不返回，也不物理删除（清理留到 M1-4）。
+- 存储层拒绝非「用户明确纠正」的来源，也拒绝没有工具证据的比赛事实，
+  避免以后有人绕过 write_guard 直接写库。
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
 from contextlib import closing
@@ -25,14 +33,38 @@ from ..config import DATABASE_PATH
 DB_PATH: Path = DATABASE_PATH
 
 MAX_ENTITY_LEN = 200
+MAX_ATTRIBUTE_LEN = 100
 MAX_VALUE_LEN = 1000
+MAX_UTTERANCE_LEN = 2000
+
+KIND_PREFERENCE = "preference"   # 个人偏好：只对本人有效
+KIND_FACT = "fact"               # 比赛事实：必须有可核实的数据支持
+KINDS = (KIND_PREFERENCE, KIND_FACT)
+
+STATUS_ACTIVE = "active"         # 生效，可注入
+STATUS_PENDING = "pending"       # 待核（冲突未解决），不注入
+STATUS_SUPERSEDED = "superseded" # 已被新值替代，不注入
+STATUS_REVOKED = "revoked"       # 已撤销，不注入
+STATUSES = (STATUS_ACTIVE, STATUS_PENDING, STATUS_SUPERSEDED, STATUS_REVOKED)
+
+SOURCE_USER_EXPLICIT = "user_explicit"
+ALLOWED_SOURCES = (SOURCE_USER_EXPLICIT,)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (
     id TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL,
     entity TEXT NOT NULL,
+    attribute TEXT NOT NULL DEFAULT '',
     value TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    source TEXT NOT NULL,
+    utterance TEXT,
+    evidence TEXT,
+    conflict_with TEXT,
+    superseded_by TEXT,
+    scope TEXT,
     source_session_id TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -41,6 +73,19 @@ CREATE TABLE IF NOT EXISTS memories (
 CREATE INDEX IF NOT EXISTS idx_memories_owner ON memories(owner_id);
 CREATE INDEX IF NOT EXISTS idx_memories_owner_entity ON memories(owner_id, entity);
 """
+
+# 旧库缺列时用带默认值的 ALTER TABLE 补上，重复执行无副作用
+_MIGRATION_COLUMNS = {
+    "kind": "TEXT NOT NULL DEFAULT 'preference'",
+    "status": "TEXT NOT NULL DEFAULT 'active'",
+    "source": "TEXT NOT NULL DEFAULT 'user_explicit'",
+    "utterance": "TEXT",
+    "evidence": "TEXT",
+    "conflict_with": "TEXT",
+    "attribute": "TEXT NOT NULL DEFAULT ''",
+    "superseded_by": "TEXT",
+    "scope": "TEXT",
+}
 
 
 class MemoryDisabledError(RuntimeError):
@@ -61,8 +106,8 @@ def _require_owner(owner_id: str | None) -> str:
     return text
 
 
-def _clean_text(value: str | None, field: str, max_len: int) -> str:
-    text = (value or "").strip()
+def _clean_text(value, field: str, max_len: int) -> str:
+    text = str(value if value is not None else "").strip()
     if not text:
         raise ValueError(f"{field} 不能为空")
     if len(text) > max_len:
@@ -79,14 +124,33 @@ def _parse_iso(value: str | None, field: str) -> datetime | None:
         raise ValueError(f"{field} 不是合法的 ISO 时间：{value}") from e
 
 
+def _require_choice(value: str, allowed: tuple[str, ...], field: str) -> str:
+    if value not in allowed:
+        raise ValueError(f"{field} 必须是 {allowed} 之一，收到 {value!r}")
+    return value
+
+
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH), timeout=5.0)
     conn.row_factory = sqlite3.Row
     with closing(conn.cursor()) as cur:
         cur.executescript(_SCHEMA)
+        existing = {row["name"] for row in cur.execute("PRAGMA table_info(memories)")}
+        for name, ddl in _MIGRATION_COLUMNS.items():
+            if name not in existing:
+                cur.execute(f"ALTER TABLE memories ADD COLUMN {name} {ddl}")
     conn.commit()
     return conn
+
+
+def _load_json(text: str | None, default):
+    if not text:
+        return default
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return default
 
 
 def _row_to_dict(row: sqlite3.Row, now: datetime) -> dict:
@@ -95,7 +159,16 @@ def _row_to_dict(row: sqlite3.Row, now: datetime) -> dict:
         "id": row["id"],
         "owner_id": row["owner_id"],
         "entity": row["entity"],
+        "attribute": row["attribute"],
         "value": row["value"],
+        "kind": row["kind"],
+        "status": row["status"],
+        "source": row["source"],
+        "utterance": row["utterance"],
+        "evidence": _load_json(row["evidence"], None),
+        "conflict_with": _load_json(row["conflict_with"], []),
+        "superseded_by": row["superseded_by"],
+        "scope": _load_json(row["scope"], {}) or {},
         "source_session_id": row["source_session_id"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -111,12 +184,38 @@ def add_memory(
     source_session_id: str | None = None,
     expires_at: str | None = None,
     *,
+    kind: str,
+    status: str,
+    source: str,
+    attribute: str = "",
+    scope: dict | None = None,
+    utterance: str | None = None,
+    evidence: dict | None = None,
+    conflict_with: list[str] | None = None,
+    superseded_by: str | None = None,
     now: datetime | None = None,
 ) -> dict:
-    """写入一条记忆。归属为空时抛 MemoryDisabledError。"""
+    """写入一条记忆。种类、状态、来源必须显式给出，不给默认值。
+
+    存储层不变量：来源只能是「用户明确纠正」；比赛事实必须带工具证据（tool 与 result）。
+    更细的校验（证据是否可核实、逐项核对、是否与已有记忆冲突）在 write_guard。
+    """
     owner = _require_owner(owner_id)
     entity_text = _clean_text(entity, "entity", MAX_ENTITY_LEN)
+    attribute_text = (attribute or "").strip()
+    if len(attribute_text) > MAX_ATTRIBUTE_LEN:
+        raise ValueError(f"attribute 超过 {MAX_ATTRIBUTE_LEN} 字上限（实际 {len(attribute_text)}）")
     value_text = _clean_text(value, "value", MAX_VALUE_LEN)
+    _require_choice(kind, KINDS, "kind")
+    _require_choice(status, STATUSES, "status")
+    if source not in ALLOWED_SOURCES:
+        raise ValueError(f"来源 {source!r} 不允许写入：只接受用户明确纠正")
+    if kind == KIND_FACT and not (isinstance(evidence, dict) and evidence.get("tool") and "result" in evidence):
+        raise ValueError("比赛事实必须附带工具证据（至少含 tool 与 result）")
+    if scope is not None and not isinstance(scope, dict):
+        raise ValueError("scope 必须是字典")
+    if utterance is not None:
+        utterance = _clean_text(utterance, "utterance", MAX_UTTERANCE_LEN)
     _parse_iso(expires_at, "expires_at")
 
     moment = _now(now)
@@ -124,12 +223,18 @@ def add_memory(
     record_id = f"mem_{uuid.uuid4().hex[:12]}"
     with closing(_connect()) as conn:
         conn.execute(
-            "INSERT INTO memories (id, owner_id, entity, value, source_session_id,"
-            " created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO memories (id, owner_id, entity, attribute, value, kind, status, source,"
+            " utterance, evidence, conflict_with, superseded_by, scope, source_session_id,"
+            " created_at, updated_at, expires_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                record_id, owner, entity_text, value_text,
-                (source_session_id or None), stamp, stamp,
-                (expires_at or None),
+                record_id, owner, entity_text, attribute_text, value_text, kind, status, source,
+                utterance,
+                json.dumps(evidence, ensure_ascii=False) if evidence is not None else None,
+                json.dumps(list(conflict_with or []), ensure_ascii=False),
+                superseded_by,
+                json.dumps(scope or {}, ensure_ascii=False),
+                (source_session_id or None), stamp, stamp, (expires_at or None),
             ),
         )
         conn.commit()
@@ -142,9 +247,10 @@ def get_memory(
     owner_id: str | None,
     *,
     include_expired: bool = False,
+    status: str | None = None,
     now: datetime | None = None,
 ) -> dict | None:
-    """按 id 读取一条记忆。归属不符或已过期（默认）都返回 None。"""
+    """按 id 读取一条记忆。归属不符、已过期（默认）或状态不符都返回 None。"""
     owner = _require_owner(owner_id)
     moment = _now(now)
     with closing(_connect()) as conn:
@@ -154,6 +260,8 @@ def get_memory(
     if row is None:
         return None
     record = _row_to_dict(row, moment)
+    if status is not None and record["status"] != status:
+        return None
     if record["expired"] and not include_expired:
         return None
     return record
@@ -164,9 +272,10 @@ def list_memories(
     entity: str | None = None,
     *,
     include_expired: bool = False,
+    status: str | None = None,
     now: datetime | None = None,
 ) -> list[dict]:
-    """列出某位用户的记忆，可按实体过滤。永远只返回该 owner 自己的记录。"""
+    """列出某位用户的记忆，可按实体与状态过滤。永远只返回该 owner 自己的记录。"""
     owner = _require_owner(owner_id)
     moment = _now(now)
     sql = "SELECT * FROM memories WHERE owner_id = ?"
@@ -174,6 +283,9 @@ def list_memories(
     if entity is not None:
         sql += " AND entity = ?"
         params.append(str(entity).strip())
+    if status is not None:
+        sql += " AND status = ?"
+        params.append(status)
     sql += " ORDER BY created_at ASC"
     with closing(_connect()) as conn:
         rows = conn.execute(sql, params).fetchall()
@@ -183,18 +295,36 @@ def list_memories(
     return [r for r in records if not r["expired"]]
 
 
+def list_injectable(
+    owner_id: str | None,
+    entity: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> list[dict]:
+    """可注入的记忆：状态为生效且未过期。待核、已替代、已撤销的记录都不会出现在这里。"""
+    return list_memories(owner_id, entity, include_expired=False, status=STATUS_ACTIVE, now=now)
+
+
 def update_memory(
     memory_id: str,
     owner_id: str | None,
     *,
     value: str | None = None,
     expires_at: str | None = None,
+    status: str | None = None,
+    conflict_with: list[str] | None = None,
+    superseded_by: str | None = None,
     now: datetime | None = None,
 ) -> dict | None:
-    """更新值与有效期。归属不符返回 None；实体不可改（改实体请删了重写）。"""
+    """更新值、有效期、状态、冲突引用或替代引用。归属不符返回 None；实体、属性与种类不可改。
+
+    各参数为 None 表示不改；superseded_by 传 None 不会清空已有的替代引用。
+    """
     owner = _require_owner(owner_id)
-    if value is None and expires_at is None:
-        raise ValueError("update_memory 至少要给出 value 或 expires_at")
+    if all(x is None for x in (value, expires_at, status, conflict_with, superseded_by)):
+        raise ValueError("update_memory 至少要给出 value、expires_at、status、conflict_with 或 superseded_by 之一")
+    if status is not None:
+        _require_choice(status, STATUSES, "status")
     _parse_iso(expires_at, "expires_at")
 
     moment = _now(now)
@@ -206,10 +336,17 @@ def update_memory(
             return None
         new_value = row["value"] if value is None else _clean_text(value, "value", MAX_VALUE_LEN)
         new_expires = row["expires_at"] if expires_at is None else (expires_at or None)
+        new_status = row["status"] if status is None else status
+        new_conflict = (
+            row["conflict_with"] if conflict_with is None
+            else json.dumps(list(conflict_with), ensure_ascii=False)
+        )
+        new_superseded = row["superseded_by"] if superseded_by is None else superseded_by
         conn.execute(
-            "UPDATE memories SET value = ?, expires_at = ?, updated_at = ?"
-            " WHERE id = ? AND owner_id = ?",
-            (new_value, new_expires, moment.isoformat(), memory_id, owner),
+            "UPDATE memories SET value = ?, expires_at = ?, status = ?, conflict_with = ?,"
+            " superseded_by = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
+            (new_value, new_expires, new_status, new_conflict, new_superseded,
+             moment.isoformat(), memory_id, owner),
         )
         conn.commit()
         updated = conn.execute(

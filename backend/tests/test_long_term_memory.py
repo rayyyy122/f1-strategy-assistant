@@ -48,11 +48,19 @@ ALICE = "client_alice"
 BOB = "client_bob"
 
 
+def add(*args, **kwargs):
+    """M1-2 起 add_memory 要求显式给出种类、状态与来源；这里统一用「用户明确纠正」。"""
+    kwargs.setdefault("kind", store.KIND_PREFERENCE)
+    kwargs.setdefault("status", store.STATUS_ACTIVE)
+    kwargs.setdefault("source", store.SOURCE_USER_EXPLICIT)
+    return store.add_memory(*args, **kwargs)
+
+
 # ---- 1. 写入与读取：字段齐全 ----
 
 def test_write_and_read():
     print("test_write_and_read")
-    rec = store.add_memory(ALICE, "红牛", "Red Bull Racing", source_session_id="sess_abc")
+    rec = add(ALICE, "红牛", "Red Bull Racing", source_session_id="sess_abc")
     check("返回 id", bool(rec["id"]) and rec["id"].startswith("mem_"), rec["id"])
     check("归属写对", rec["owner_id"] == ALICE)
     check("实体与值", (rec["entity"], rec["value"]) == ("红牛", "Red Bull Racing"))
@@ -70,8 +78,8 @@ def test_write_and_read():
 
 def test_ownership_isolation():
     print("test_ownership_isolation")
-    rec = store.add_memory(ALICE, "红牛", "Red Bull Racing", source_session_id="sess_a")
-    other = store.add_memory(BOB, "红牛", "Racing Bulls", source_session_id="sess_b")
+    rec = add(ALICE, "红牛", "Red Bull Racing", source_session_id="sess_a")
+    other = add(BOB, "红牛", "Racing Bulls", source_session_id="sess_b")
 
     check("他人读不到", store.get_memory(rec["id"], BOB) is None)
     check("他人改不了", store.update_memory(rec["id"], BOB, value="被篡改") is None)
@@ -91,7 +99,7 @@ def test_unknown_owner_disables_memory():
     print("test_unknown_owner_disables_memory")
     for owner in (None, "", "   "):
         label = repr(owner)
-        expect_disabled(f"写入停用 {label}", store.add_memory, owner, "红牛", "Red Bull Racing")
+        expect_disabled(f"写入停用 {label}", add, owner, "红牛", "Red Bull Racing")
         expect_disabled(f"读取停用 {label}", store.get_memory, "mem_x", owner)
         expect_disabled(f"列表停用 {label}", store.list_memories, owner)
         expect_disabled(f"更新停用 {label}", store.update_memory, "mem_x", owner, value="x")
@@ -106,9 +114,9 @@ def test_expiry():
     past = (now - timedelta(days=1)).isoformat()
     future = (now + timedelta(days=30)).isoformat()
 
-    expired = store.add_memory(ALICE, "旧说法", "已过期", expires_at=past, now=now)
-    alive = store.add_memory(ALICE, "新说法", "仍有效", expires_at=future, now=now)
-    forever = store.add_memory(ALICE, "长期", "无有效期", now=now)
+    expired = add(ALICE, "旧说法", "已过期", expires_at=past, now=now)
+    alive = add(ALICE, "新说法", "仍有效", expires_at=future, now=now)
+    forever = add(ALICE, "长期", "无有效期", now=now)
 
     check("过期记录默认读不到", store.get_memory(expired["id"], ALICE, now=now) is None)
     got = store.get_memory(expired["id"], ALICE, include_expired=True, now=now)
@@ -129,7 +137,7 @@ def test_expiry():
 
 def test_update():
     print("test_update")
-    rec = store.add_memory(ALICE, "红牛", "Red Bull Racing", now=datetime(2026, 12, 18, 12, 0, 0))
+    rec = add(ALICE, "红牛", "Red Bull Racing", now=datetime(2026, 12, 18, 12, 0, 0))
     updated = store.update_memory(
         rec["id"], ALICE, value="Red Bull Racing（更正）", now=datetime(2026, 12, 18, 13, 0, 0)
     )
@@ -150,7 +158,7 @@ def test_update():
 
 def test_delete():
     print("test_delete")
-    rec = store.add_memory(ALICE, "红牛", "Red Bull Racing")
+    rec = add(ALICE, "红牛", "Red Bull Racing")
     check("他人删不掉", store.delete_memory(rec["id"], BOB) is False)
     check("记录仍在", store.get_memory(rec["id"], ALICE) is not None)
     check("自己删除成功", store.delete_memory(rec["id"], ALICE) is True)
@@ -163,25 +171,25 @@ def test_delete():
 
 def test_validation():
     print("test_validation")
-    expect_value_error("空实体被拒绝", store.add_memory, ALICE, "   ", "值")
-    expect_value_error("空值被拒绝", store.add_memory, ALICE, "红牛", "")
+    expect_value_error("空实体被拒绝", add, ALICE, "   ", "值")
+    expect_value_error("空值被拒绝", add, ALICE, "红牛", "")
     expect_value_error(
-        "超长实体被拒绝", store.add_memory, ALICE, "x" * (store.MAX_ENTITY_LEN + 1), "值"
+        "超长实体被拒绝", add, ALICE, "x" * (store.MAX_ENTITY_LEN + 1), "值"
     )
     expect_value_error(
-        "超长值被拒绝", store.add_memory, ALICE, "红牛", "x" * (store.MAX_VALUE_LEN + 1)
+        "超长值被拒绝", add, ALICE, "红牛", "x" * (store.MAX_VALUE_LEN + 1)
     )
-    expect_value_error("非法有效期被拒绝", store.add_memory, ALICE, "红牛", "值", None, "明天")
+    expect_value_error("非法有效期被拒绝", add, ALICE, "红牛", "值", None, "明天")
     check("写入前后后空白被清理",
-          store.add_memory(ALICE, "  红牛  ", "  Red Bull Racing  ")["entity"] == "红牛")
+          add(ALICE, "  红牛  ", "  Red Bull Racing  ")["entity"] == "红牛")
 
 
 # ---- 8. 持久化与按实体过滤 ----
 
 def test_persistence_and_entity_filter():
     print("test_persistence_and_entity_filter")
-    a = store.add_memory(ALICE, "红牛", "Red Bull Racing")
-    b = store.add_memory(ALICE, "轮胎", "中性胎")
+    a = add(ALICE, "红牛", "Red Bull Racing")
+    b = add(ALICE, "轮胎", "中性胎")
     check("数据库文件已落盘", store.DB_PATH.exists(), str(store.DB_PATH))
 
     # 每次调用都新开连接，这里再读一遍验证不是内存态
