@@ -138,7 +138,7 @@ def collect_data_snapshot() -> dict:
     ]
     return {
         "traces": {"count": len(traces), "items": traces},
-        "sessions": {"count": len(session_store.list_sessions())},
+        "sessions": {"count": session_store.count_sessions()},
         "cases_file": {
             "path": str(CASES_PATH.relative_to(BASE_DIR)),
             "sha256": _sha256(CASES_PATH),

@@ -1,4 +1,13 @@
-"""会话持久化存储 — JSON 文件，每个会话一个文件。"""
+"""会话持久化存储 — JSON 文件，每个会话一个文件。
+
+归属规则（M1-1 起收紧）：
+- 带身份（X-Client-Id）的请求只能读写自己名下的会话；
+- 无归属的旧会话不再对任何带身份的请求开放，只对匿名请求可见；
+- 匿名请求之间共享「无归属」这一个桶，看不到任何有归属的会话；
+- 写入路径不会覆盖归属不符的会话文件。
+
+个人记忆（long_term_store）在无归属时整体停用，比这里更严格。
+"""
 
 import json
 import uuid
@@ -17,6 +26,17 @@ def _ensure_dir():
 
 def _session_path(session_id: str) -> Path:
     return SESSIONS_DIR / f"{session_id}.json"
+
+
+def _normalize_owner(owner_id: str | None) -> str | None:
+    """空串与 None 都算「无归属」。"""
+    text = (owner_id or "").strip()
+    return text or None
+
+
+def _owner_matches(data: dict, owner_id: str | None) -> bool:
+    """带身份只认自己的会话；匿名请求只认无归属的会话。"""
+    return _normalize_owner(data.get("owner_id")) == _normalize_owner(owner_id)
 
 
 def _now_iso() -> str:
@@ -62,15 +82,12 @@ def session_exists(session_id: str) -> bool:
 
 
 def get_session(session_id: str, owner_id: str | None = None) -> dict | None:
-    """读取完整会话（含所有消息）。
-
-    若指定 owner_id，则仅当会话归属该 owner 时才返回（不匹配视为不存在）。
-    """
+    """读取完整会话（含所有消息）。归属不符视为不存在。"""
     path = _session_path(session_id)
     if not path.exists():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
-    if owner_id is not None and data.get("owner_id") not in (None, owner_id):
+    if not _owner_matches(data, owner_id):
         return None
     return data
 
@@ -78,15 +95,14 @@ def get_session(session_id: str, owner_id: str | None = None) -> dict | None:
 def list_sessions(owner_id: str | None = None) -> list[dict]:
     """列出会话摘要（不含消息内容），按更新时间倒序。
 
-    若指定 owner_id，则只返回该 owner 的会话。历史遗留无 owner_id 的会话
-    仅在 owner_id=None 时返回。
+    带身份只返回自己的会话；匿名请求只返回无归属的会话。
     """
     _ensure_dir()
     summaries = []
     for filepath in SESSIONS_DIR.glob("sess_*.json"):
         try:
             data = json.loads(filepath.read_text(encoding="utf-8"))
-            if owner_id is not None and data.get("owner_id") != owner_id:
+            if not _owner_matches(data, owner_id):
                 continue
             summaries.append({
                 "id": data["id"],
@@ -145,6 +161,9 @@ def append_message(
     """
     session = get_session(session_id, owner_id=owner_id)
     if session is None:
+        if _session_path(session_id).exists():
+            # 会话存在但归属不符：绝不能走自动创建，那会把别人的会话文件覆盖掉
+            raise PermissionError(f"会话 {session_id} 归属不符，拒绝写入")
         # 自动创建
         session = create_session(
             session_id=session_id,
@@ -214,6 +233,12 @@ def set_feedback(
             return True
 
     return False
+
+
+def count_sessions() -> int:
+    """磁盘上的会话总数。内部统计用（基线快照），不做归属过滤。"""
+    _ensure_dir()
+    return sum(1 for _ in SESSIONS_DIR.glob("sess_*.json"))
 
 
 def get_feedback_stats() -> dict:
