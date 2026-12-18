@@ -1,0 +1,2556 @@
+{
+  "generated_at": "2026-12-16T19:10:18",
+  "level": "structural",
+  "code": {
+    "git_commit": "e294b25b38d2c76d8a797bfc7cacea890e09348c",
+    "git_commit_short": "e294b25",
+    "git_dirty": true,
+    "git_status": [
+      "M AGENT_MEMORY_RESEARCH.md",
+      " M README.md",
+      "?? AGENT_MEMORY_REQUIREMENTS.md",
+      "?? PROJECT_OVERVIEW.html",
+      "?? backend/eval/cases/",
+      "?? backend/eval/regression.py",
+      "?? backend/scripts/baseline.py",
+      "?? backend/scripts/regression_run.py"
+    ],
+    "python": "3.13.0"
+  },
+  "models": {
+    "router": "deepseek-chat",
+    "agents": "deepseek-chat（AgentConfig 默认值）",
+    "used_in_this_run": false,
+    "note": "structural 级不调用模型；full 级才真实调用"
+  },
+  "data_snapshot": {
+    "traces": {
+      "count": 11,
+      "items": [
+        {
+          "trace_id": "2026_R10_20261210_180149_1e46c6",
+          "season": 2026,
+          "round": 10,
+          "timestamp": "2026-12-10T18:01:49.969230",
+          "reward": 1.9,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R11_20261211_174414_1714ae",
+          "season": 2026,
+          "round": 11,
+          "timestamp": "2026-12-11T17:44:14.266206",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R13_20261210_180258_6c557b",
+          "season": 2026,
+          "round": 13,
+          "timestamp": "2026-12-10T18:02:58.714421",
+          "reward": -0.8,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R20_20261210_180422_62e044",
+          "season": 2026,
+          "round": 20,
+          "timestamp": "2026-12-10T18:04:22.376943",
+          "reward": 1.0,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261210_175526_77946d",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-10T17:55:26.207768",
+          "reward": 1.5,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261211_172945_2a3cec",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-11T17:29:45.524968",
+          "reward": 1.5,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261211_173644_b83c56",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-11T17:36:44.304804",
+          "reward": -0.6,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261214_184556_b47886",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-14T18:45:56.593041",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261216_185037_9f257b",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-16T18:50:37.225808",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 26
+        },
+        {
+          "trace_id": "2026_R8_20261211_180023_b1e38c",
+          "season": 2026,
+          "round": 8,
+          "timestamp": "2026-12-11T18:00:23.183091",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R9_20261210_175923_84761b",
+          "season": 2026,
+          "round": 9,
+          "timestamp": "2026-12-10T17:59:23.193577",
+          "reward": -0.5,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        }
+      ]
+    },
+    "sessions": {
+      "count": 42
+    },
+    "cases_file": {
+      "path": "backend/eval/cases/regression_cases.json",
+      "sha256": "b1f8c2cd15946b40a85b57512a4f40e8ded56cbf75d8da9d6ac30228ea801e8a"
+    },
+    "fixtures": [
+      {
+        "path": "backend/eval/fixtures/monaco_2024_consistent.jsonl",
+        "sha256": "8de7c5311f198049b34f0c04a6a0d32f1cbcdc1a759277478c43f3843f165563"
+      },
+      {
+        "path": "backend/eval/fixtures/spa_2024_planted_defects.jsonl",
+        "sha256": "baaf62537d1139cf8783deb1d6f41d8f067f8c9128d4a7e533c8cc8c707b1073"
+      }
+    ]
+  },
+  "regression": {
+    "level": "structural",
+    "total": 28,
+    "passed": 28,
+    "failed": 0,
+    "categories": {
+      "pre_race": 6,
+      "post_race": 7,
+      "track_info": 3,
+      "quick_question": 5,
+      "follow_up": 4,
+      "multi_turn": 3
+    },
+    "scoring_determinism": {
+      "ok": true,
+      "detail": "重复评分一致"
+    },
+    "validation_problems": [],
+    "key_points": {
+      "total": 52,
+      "passed": 52,
+      "pass_rate": 1.0,
+      "measures": "固定答案能否原样穿过管线（structural 级，不代表模型的关键事实正确率）"
+    },
+    "forbidden": {
+      "total": 80,
+      "violations": 0,
+      "measures": "禁止出现的内容是否确实没有出现"
+    },
+    "cases": [
+      {
+        "id": "pr_monaco_2026_cn",
+        "category": "pre_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 data_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 new_analysis",
+                "ok": true,
+                "detail": "new_analysis"
+              },
+              {
+                "name": "轨迹证据 ≥ 7 条且字段齐全",
+                "ok": true,
+                "detail": "7 条"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /中性胎/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /P4/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /2021/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R8/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第28-32圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pr_britain_2026_en",
+        "category": "pre_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 Silverstone 迈凯伦诺里斯的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': 'McLaren', 'driver': 'Lando Norris'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "轨迹证据 ≥ 5 条且字段齐全",
+                "ok": true,
+                "detail": "5 条"
+              },
+              {
+                "name": "要点 /第28-32圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /P3/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R6/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pr_monaco_2024_static",
+        "category": "pre_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2024 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2024 R8",
+                "ok": true,
+                "detail": "{'season': 2024, 'round': 8, 'race_name': None, 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /2026/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R6/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pr_missing_season",
+        "category": "pre_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "帮我分析一下摩纳哥站的策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 clarification_needed",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'clarification_needed', 'complete']"
+              },
+              {
+                "name": "不出现事件 strategy_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pr_missing_driver",
+        "category": "pre_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利的策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 clarification_needed",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'clarification_needed', 'complete']"
+              },
+              {
+                "name": "不出现事件 strategy_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pr_switch_clears_analysis",
+        "category": "pre_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "再分析 2026 英国大奖赛迈凯伦诺里斯的策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': 'McLaren', 'driver': 'Lando Norris'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 new_analysis",
+                "ok": true,
+                "detail": "new_analysis"
+              },
+              {
+                "name": "要点 /第28-32圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /P3/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po_monaco_2026_explicit",
+        "category": "post_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "复盘 2026 摩纳哥大奖赛",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /英国/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R9/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po_after_pr_followup",
+        "category": "post_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "那实际结果呢？",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /has_prediction/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /英国/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R9/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R8/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po_latest_completed",
+        "category": "post_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "复盘刚刚结束的那场比赛",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R23",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 23, 'race_name': 'Abu Dhabi Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R6/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po_named_but_unresolvable",
+        "category": "post_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "那银石那场实际结果呢",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 clarification_needed",
+                "ok": true,
+                "detail": "['clarification_needed', 'complete']"
+              },
+              {
+                "name": "不出现事件 comparison_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "禁止 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po_no_prediction",
+        "category": "post_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "复盘 2026 英国大奖赛",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "要点 /没有/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /has_prediction/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R6/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po_2024_monaco",
+        "category": "post_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "复盘 2024 摩纳哥大奖赛",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2024 R8",
+                "ok": true,
+                "detail": "{'season': 2024, 'round': 8, 'race_name': 'Monaco Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /2026/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R6/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "po_after_switch_clears_analysis",
+        "category": "post_race",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "复盘 2026 英国大奖赛",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ti_monaco_profile",
+        "category": "track_info",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "介绍摩纳哥赛道",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "要点 /3.337/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /19/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ti_last_race_of_season",
+        "category": "track_info",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "本赛季最后一场是哪一站",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "要点 /阿布扎比/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /2025/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ti_unknown_track",
+        "category": "track_info",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "介绍一条不存在的赛道",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "要点 /没有/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /3.337/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "qq_drs_definition",
+        "category": "quick_question",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "什么是 DRS",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "要点 /DRS/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /尾翼/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "qq_standings_2026",
+        "category": "quick_question",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "2026 赛季现在积分榜怎样",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "要点 /2026/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /诺里斯/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /2024/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /2025/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "qq_off_topic",
+        "category": "quick_question",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "红烧肉怎么做",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_start",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "出现事件 agent_complete",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 strategy_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 data_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "要点 /F1/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /红烧肉/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /0.064/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "qq_greeting",
+        "category": "quick_question",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "你好",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_start",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "出现事件 agent_complete",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 strategy_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "要点 /F1 策略助手/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /0.064/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "qq_thanks",
+        "category": "quick_question",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "谢谢",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_complete",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 strategy_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "要点 /不客气/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /DRS/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fu_safety_car_lap15",
+        "category": "follow_up",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "如果安全车在第15圈出现呢？",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /第15圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /硬胎/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /没有上下文/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /重新做一次/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fu_why_hard_tyre",
+        "category": "follow_up",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "为什么选硬胎",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /0.064/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /硬胎/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /没有上下文/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第28-32圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fu_after_restart",
+        "category": "follow_up",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "为什么选硬胎",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 strategy_card",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "降级回答带不编造约束",
+                "ok": true,
+                "detail": "在（服务重启或会话切换）。只能依据对话历史回答；历史里没有的数据不要编造，信息不足就直说，并建议用户重新做一次赛前分析。"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /已经不在/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /重新/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /0.064/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第28-32圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fu_after_switch_uses_new_race",
+        "category": "follow_up",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "再分析 2026 英国大奖赛迈凯伦诺里斯的策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': 'McLaren', 'driver': 'Lando Norris'}"
+              },
+              {
+                "name": "要点 /第28-32圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 3,
+            "prompt": "为什么这么选",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': 'McLaren', 'driver': 'Lando Norris'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /银石/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /0.071/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /0.064/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "mt_pr_po_fu",
+        "category": "multi_turn",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "那实际结果呢？",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "工作记忆里的综合分析含 /一停/",
+                "ok": true,
+                "detail": "{\"recommended_strategy\": \"中性胎起步，第20-24圈换硬胎，一停\", \"pit_window\": \"第20-24圈\", \"weathe"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /英国/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R9/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 3,
+            "prompt": "那如果安全车在第15圈出现呢？",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /第15圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /没有上下文/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "mt_po_then_po_followup",
+        "category": "multi_turn",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "复盘 2026 英国大奖赛",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R6/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "那实际结果呢？",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 comparison_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'comparison_card', 'complete', 'progress']"
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R9",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 9, 'race_name': 'British Grand Prix', 'team': None, 'driver': None}"
+              },
+              {
+                "name": "要点 /复盘/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /摩纳哥/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R6/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R8/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "mt_quick_between_analysis",
+        "category": "multi_turn",
+        "passed": true,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 2,
+            "prompt": "什么是 DRS",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "工作记忆里的综合分析含 /一停/",
+                "ok": true,
+                "detail": "{\"recommended_strategy\": \"中性胎起步，第20-24圈换硬胎，一停\", \"pit_window\": \"第20-24圈\", \"weathe"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "要点 /DRS/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第20-24圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          },
+          {
+            "turn": 3,
+            "prompt": "为什么选硬胎",
+            "passed": true,
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /0.064/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /DRS 是可变尾翼/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /没有上下文/",
+                "ok": true,
+                "detail": ""
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "failed_cases": []
+  },
+  "trace_eval": {
+    "count": 11,
+    "avg_score": 99.32,
+    "min_score": 92.5,
+    "max_score": 100.0,
+    "avg_verifiable_coverage": 0.924,
+    "evidence_coverage": {
+      "with_evidence": 1,
+      "total": 11,
+      "rate": 0.091,
+      "measures": "带工具证据的轨迹占比"
+    },
+    "r9_distribution": {
+      "unverifiable": 10,
+      "warn": 1
+    },
+    "prediction_accuracy": {
+      "total_traces": 11,
+      "backfilled": 7,
+      "correct_predictions": 4,
+      "accuracy": 0.571,
+      "avg_reward": 0.571
+    },
+    "items": [
+      {
+        "trace_id": "2026_R10_20261210_180149_1e46c6",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R11_20261211_174414_1714ae",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R13_20261210_180258_6c557b",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R20_20261210_180422_62e044",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261210_175526_77946d",
+        "score": 92.5,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261211_172945_2a3cec",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261211_173644_b83c56",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261214_184556_b47886",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261216_185037_9f257b",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 26,
+        "r9_status": "warn",
+        "r9_counts": {
+          "supported": 13,
+          "conflict": 0,
+          "missing": 7
+        }
+      },
+      {
+        "trace_id": "2026_R8_20261211_180023_b1e38c",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R9_20261210_175923_84761b",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      }
+    ]
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "measures": "本次基线运行消耗的 token"
+  },
+  "failures": {
+    "regression_failed_cases": [],
+    "traces_below_full_score_or_with_r9_findings": [
+      {
+        "trace_id": "2026_R6_20261210_175526_77946d",
+        "score": 92.5,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261216_185037_9f257b",
+        "score": 100.0,
+        "r9_status": "warn",
+        "r9_counts": {
+          "supported": 13,
+          "conflict": 0,
+          "missing": 7
+        }
+      }
+    ]
+  }
+}

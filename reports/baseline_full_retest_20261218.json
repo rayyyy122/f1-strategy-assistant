@@ -1,0 +1,918 @@
+{
+  "generated_at": "2026-12-18T17:55:40",
+  "level": "full",
+  "scope": {
+    "partial": true,
+    "cases_run": [
+      "qq_drs_definition",
+      "fu_safety_car_lap15",
+      "mt_quick_between_analysis"
+    ],
+    "note": "局部复测：只运行了 --only 指定的用例，通过率不代表全量，不要据此推算全量结果"
+  },
+  "code": {
+    "git_commit": "7d8dae0c98d7018e4af22175cb5418a8a3839a13",
+    "git_commit_short": "7d8dae0",
+    "git_dirty": true,
+    "git_status": [
+      "M .gitignore",
+      " M AGENT_MEMORY_RESEARCH.md",
+      " M README.md",
+      "?? AGENT_MEMORY_REQUIREMENTS.md",
+      "?? PROJECT_OVERVIEW.html",
+      "?? backend/eval/cases/",
+      "?? backend/eval/regression.py",
+      "?? backend/scripts/baseline.py",
+      "?? backend/scripts/regression_run.py",
+      "?? reports/"
+    ],
+    "python": "3.13.0"
+  },
+  "models": {
+    "router": "deepseek-chat",
+    "agents": "deepseek-chat（AgentConfig 默认值）",
+    "used_in_this_run": true,
+    "note": "本次为 full 级，路由与 Agent 均真实调用"
+  },
+  "data_fixed": {
+    "scope": "只固定编排器预加载的数据（赛历、比赛数据、实际结果、阵容）；Agent 自己调用的工具仍访问真实数据源，结果会随线上数据变化",
+    "network": false
+  },
+  "data_snapshot": {
+    "traces": {
+      "count": 11,
+      "items": [
+        {
+          "trace_id": "2026_R10_20261210_180149_1e46c6",
+          "season": 2026,
+          "round": 10,
+          "timestamp": "2026-12-10T18:01:49.969230",
+          "reward": 1.9,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R11_20261211_174414_1714ae",
+          "season": 2026,
+          "round": 11,
+          "timestamp": "2026-12-11T17:44:14.266206",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R13_20261210_180258_6c557b",
+          "season": 2026,
+          "round": 13,
+          "timestamp": "2026-12-10T18:02:58.714421",
+          "reward": -0.8,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R20_20261210_180422_62e044",
+          "season": 2026,
+          "round": 20,
+          "timestamp": "2026-12-10T18:04:22.376943",
+          "reward": 1.0,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261210_175526_77946d",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-10T17:55:26.207768",
+          "reward": 1.5,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261211_172945_2a3cec",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-11T17:29:45.524968",
+          "reward": 1.5,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261211_173644_b83c56",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-11T17:36:44.304804",
+          "reward": -0.6,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261214_184556_b47886",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-14T18:45:56.593041",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R6_20261216_185037_9f257b",
+          "season": 2026,
+          "round": 6,
+          "timestamp": "2026-12-16T18:50:37.225808",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 26
+        },
+        {
+          "trace_id": "2026_R8_20261211_180023_b1e38c",
+          "season": 2026,
+          "round": 8,
+          "timestamp": "2026-12-11T18:00:23.183091",
+          "reward": null,
+          "has_actual_outcome": false,
+          "evidence_records": 0
+        },
+        {
+          "trace_id": "2026_R9_20261210_175923_84761b",
+          "season": 2026,
+          "round": 9,
+          "timestamp": "2026-12-10T17:59:23.193577",
+          "reward": -0.5,
+          "has_actual_outcome": true,
+          "evidence_records": 0
+        }
+      ]
+    },
+    "sessions": {
+      "count": 42
+    },
+    "cases_file": {
+      "path": "backend/eval/cases/regression_cases.json",
+      "sha256": "b1f8c2cd15946b40a85b57512a4f40e8ded56cbf75d8da9d6ac30228ea801e8a"
+    },
+    "full_expectations_file": {
+      "path": "backend/eval/cases/regression_full_expectations.json",
+      "sha256": "60e92cf499dfe1b1e8586d219a839029437d9401ab014cb7f70eb84a651e01f3"
+    },
+    "fixtures": [
+      {
+        "path": "backend/eval/fixtures/monaco_2024_consistent.jsonl",
+        "sha256": "8de7c5311f198049b34f0c04a6a0d32f1cbcdc1a759277478c43f3843f165563"
+      },
+      {
+        "path": "backend/eval/fixtures/spa_2024_planted_defects.jsonl",
+        "sha256": "baaf62537d1139cf8783deb1d6f41d8f067f8c9128d4a7e533c8cc8c707b1073"
+      }
+    ]
+  },
+  "regression": {
+    "level": "full",
+    "total": 3,
+    "passed": 3,
+    "failed": 0,
+    "categories": {
+      "quick_question": 1,
+      "follow_up": 1,
+      "multi_turn": 1
+    },
+    "scoring_determinism": {
+      "ok": true,
+      "detail": "重复评分一致"
+    },
+    "validation_problems": [],
+    "full_expect_problems": [],
+    "cache": {
+      "enabled": false,
+      "path": "reports/baseline_full_cache.jsonl",
+      "key": "3f29cbd430cdf085c11c8648b4f0d1932b437d36e905a0eb3955cce8d7334692",
+      "fingerprint": {
+        "code": {
+          "backend/agents/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "backend/agents/base.py": "bf0c59870b5297500365752043bd64bf3b76805d6ac73754e933daa8e01133b0",
+          "backend/agents/competitor_analyst.py": "70c3e15f69d7a0425a1fa53683e14de81ed1a015c13863bdccde07047e5cbcc5",
+          "backend/agents/intake.py": "a5d794fc145922f287cfd3111b3ff67d753f2498286d537e3e13db01adfc543c",
+          "backend/agents/race_context.py": "751a5660608ea9ca2f4eea70ad35945be7c4c28e7a4422f86eadd14a74b3116f",
+          "backend/agents/synthesis.py": "72cf156b011d9ded8ba5a3495c76c2027e2a5d969bf32e8fdfd562859d7b5747",
+          "backend/agents/tire_strategist.py": "e46a2cf3674f4b800f690be0b3c021fdce1b7b2341eacc25c5866703086364aa",
+          "backend/harness/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "backend/harness/guardrails.py": "e0cb49c952fec1ee519137786cae5d55aac1172ae47cae75f8989e240c6525c0",
+          "backend/harness/logger.py": "c1209ac58d7c77be82c62e0818b739aa640856c9e7352874fde9806058a58cff",
+          "backend/harness/orchestrator.py": "4db6450ffcec438de9ed21684a70dc56e0356e6d35bfc5a055a17499724e8b57",
+          "backend/harness/retry.py": "43fd8f78509a2d0fb2ac490ef2af06f4798ae4b5bb3a49c22d4a4cd6bead2550",
+          "backend/harness/router.py": "593a842a5fe3efd043380bbeb1321e58137aabfd9d394a040a3e61227d9f1a22",
+          "backend/harness/time_context.py": "7cfa9e8443bc85002eea80927aa7db7c37e7a1cac568514fcdccc0fc20ddae50",
+          "backend/memory/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "backend/memory/evidence.py": "80b4effe3720a5af645720f1455765e09f0832bab8c9499d03460d38e6c4e348",
+          "backend/memory/manager.py": "6875c5f5c90465cc95aa70d9e428b873269fe63db2c1734a28d07861d32a8aa8",
+          "backend/memory/session_store.py": "695bc30225c37efaa711f85dce95a714b27b169bb330c018d3c84b1f23b9ec97",
+          "backend/memory/trace_store.py": "d52e43713fa48177c4b7104bae959bee4f06701baefc98a8be89528742d8c138",
+          "backend/models/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "backend/models/schemas.py": "4eebe3f4d97371d7b96307b3e3b80ddd5b5dbf7fe97321ceefb7454976b56bba",
+          "backend/tools/__init__.py": "836fcf399b8f01314c1792e355196033cf474c3e3f6401107a00732e73288547",
+          "backend/tools/circuit_tools.py": "59c46772177d6e5f29a65165d372563313394600c882a3e3f492a708ec126534",
+          "backend/tools/registry.py": "486abaae057f610e11c301eb46479bf6baee46b944c617ae0a026682844158d7",
+          "backend/tools/session_tools.py": "978e780e34bc8b9da527a2b9de338bcb4c8eeb765c13a60a78bb9a39b52103f4",
+          "backend/tools/strategy_tools.py": "ca94d78f6be57931f10e24d742c2846f0817cf8973a1bffecf9585126f3af4b4",
+          "backend/tools/team_driver_tools.py": "b70f33806d63980218f31cf1905a5f2be2d8b985591200ebd677a34b2411a5ea",
+          "backend/tools/tire_tools.py": "f333e0f890672a217cb63655e2b8040e34a47e5b566767ccbbd646d1d9362908",
+          "backend/tools/weather_tools.py": "d371141c6ffe7eeeb6409fd6a54d861709e99be728fb3870adae80b7b43a6536",
+          "backend/tools/web_tools.py": "349fd9fbc597b05532b39a088365f32c061d063904764f1deeefa4a5d761abf2",
+          "backend/data/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "backend/data/jolpica_client.py": "f12c4872e5a971f4c6f02220b660f3e7de593ea164efef3eb482ee3b9401190d",
+          "backend/data/openf1_client.py": "a705b5911915fef341fb2d8d632b020d59c51607fb94a33511ba6d4ccbc04d12",
+          "backend/eval/__init__.py": "83bfef4641c789370f76d4fec285b830b7140cd8dbf7171f590d9c197fb30c8f",
+          "backend/eval/consistency.py": "82389da1f7967621172cb917f7ea3506a85c0c49da5ad3336a2e315b2132297d",
+          "backend/eval/regression.py": "60a4f7c204396d919b3480849c77ce3fdd36564a41aaba72ce6a79f6d2ccd495",
+          "backend/scripts/regression_run.py": "2f5ff6d036a2f205b993a3a5f70877c4ff6df338731afd7daccf81f3b92ba671",
+          "backend/config.py": "4eb9a6e69f6515bdb6e23bbbb15db107e2dfd98aa70f5ebabf71ade9b97e4be5",
+          "backend/llm_client.py": "8552bdd5a279c8968559350fd3df09a84b8a8ce134cc3da06d7440185a771342",
+          "backend/main.py": "7f80bae122716c034819ccd1375a440193fccaf9de3433d1612b71f7a96f3092"
+        },
+        "prompts": {
+          "router": "c07c85b6cf10267ac704ee92d97f03e970110e787c95b03e868d4e0bdf03006e",
+          "agent:race_context": "043004bd6bf9436b1854690b99e34ddf66a051bed48083cbb47e8e9f501e4ec9",
+          "agent:tire_strategist": "bb31afa06a2b9d5ce633ee494a24b4301c84f5f3c1d1d72c28406aa5eaa87e60",
+          "agent:competitor_analyst": "c0666a7cf87ff29a990ad39ca0c0c8856f049cf9e0fa3ccb83523098bfb96ace",
+          "agent:synthesis": "22b4e51518d2f2e3055503a5c07fd5fb39e3b8623613d7e78bc04535b4160448",
+          "agent:intake": "2e36672cb8b72d4e7d4513845c89fbb138ad028efc89b3bfc062695a890777e1"
+        },
+        "models": {
+          "router": {
+            "model": "deepseek-chat",
+            "base_url": "https://api.deepseek.com/v1",
+            "max_tokens": 128,
+            "temperature": 0
+          },
+          "agent:race_context": {
+            "model": "deepseek-chat",
+            "max_tokens": 8192,
+            "force_first_tool_call": false,
+            "tools": [
+              "fetch_page",
+              "get_circuit_profile",
+              "get_historical_strategies",
+              "get_qualifying_results",
+              "get_weather_forecast",
+              "lookup_race",
+              "web_search"
+            ]
+          },
+          "agent:tire_strategist": {
+            "model": "deepseek-chat",
+            "max_tokens": 8192,
+            "force_first_tool_call": false,
+            "tools": [
+              "calc_degradation_curve",
+              "estimate_stint_length",
+              "get_practice_longruns"
+            ]
+          },
+          "agent:competitor_analyst": {
+            "model": "deepseek-chat",
+            "max_tokens": 8192,
+            "force_first_tool_call": false,
+            "tools": [
+              "get_driver_form",
+              "get_practice_longruns",
+              "get_qualifying_results"
+            ]
+          },
+          "agent:synthesis": {
+            "model": "deepseek-chat",
+            "max_tokens": 8192,
+            "force_first_tool_call": false,
+            "tools": []
+          },
+          "agent:intake": {
+            "model": "deepseek-chat",
+            "max_tokens": 8192,
+            "force_first_tool_call": false,
+            "tools": [
+              "list_season_teams",
+              "lookup_driver",
+              "lookup_race",
+              "lookup_team"
+            ]
+          }
+        },
+        "fixtures": {
+          "backend/eval/fixtures/monaco_2024_consistent.jsonl": "8de7c5311f198049b34f0c04a6a0d32f1cbcdc1a759277478c43f3843f165563",
+          "backend/eval/fixtures/spa_2024_planted_defects.jsonl": "baaf62537d1139cf8783deb1d6f41d8f067f8c9128d4a7e533c8cc8c707b1073"
+        },
+        "memory_switches": {},
+        "cases": "b1f8c2cd15946b40a85b57512a4f40e8ded56cbf75d8da9d6ac30228ea801e8a",
+        "full_expectations": "60e92cf499dfe1b1e8586d219a839029437d9401ab014cb7f70eb84a651e01f3"
+      },
+      "hits": 0,
+      "executed": 3,
+      "forced": [],
+      "only": [
+        "fu_safety_car_lap15",
+        "mt_quick_between_analysis",
+        "qq_drs_definition"
+      ]
+    },
+    "tokens": {
+      "input": 181658,
+      "output": 19344,
+      "cached_input": 0,
+      "cached_output": 0,
+      "cases_without_token_data": 0,
+      "measures": "input/output 是本次实际执行新增；cached_* 是命中缓存带来的历史用量"
+    },
+    "key_points": {
+      "total": 13,
+      "passed": 13,
+      "pass_rate": 1.0,
+      "measures": "真实模型答案是否包含预期要点（full 级）"
+    },
+    "forbidden": {
+      "total": 13,
+      "violations": 0,
+      "measures": "禁止出现的内容是否确实没有出现"
+    },
+    "cases": [
+      {
+        "id": "qq_drs_definition",
+        "category": "quick_question",
+        "passed": true,
+        "tokens": {
+          "input": 2780,
+          "output": 491
+        },
+        "from_cache": false,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "什么是 DRS",
+            "passed": true,
+            "router": [
+              {
+                "mode": "quick_question",
+                "season": null,
+                "round": null,
+                "rule": null
+              }
+            ],
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "未确认场次",
+                "ok": true,
+                "detail": "None"
+              },
+              {
+                "name": "has_analysis=False",
+                "ok": true,
+                "detail": "False"
+              },
+              {
+                "name": "要点 /DRS/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /尾翼|后翼|襟翼|rear wing/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ],
+            "answer_chars": 840,
+            "answer_excerpt": "## DRS 是什么\n\n**DRS = Drag Reduction System（减阻系统）**，是 F1 于 2011 年引入的辅助超车装置。\n\n### 工作原理\n\n赛车尾翼上有一块可主动开启的活动襟翼（flap）。车手按下按钮后，襟翼会在平整直道上打开，形成**缝隙让气流通过**，从而：\n\n- 大幅降低空气阻力，减阻效果可达 10-15%\n- 提升直道极速，通常多 10-15 km/h\n- 代价是下压力下降，刹车稳定性和弯中表现会损失，因此只在直道使用\n\n### 使用规则\n\n**只有一个 DRS 区域**（即 DR 区）可以使用，且必须满足条件：\n\n1. **进入检测点**（detection point）时，与前车的差距在 **1 秒以内**\n2. **处于规定区间**：检测点和开启点都在 DRS 区内\n3. **比赛处于正赛状态下**：前两圈通常禁用，安全车或虚拟安全车结束后短时间内也禁用（具体规则由赛事总监在赛前说明）\n\n### 两种模式\n\n| 场景 | 使用限制 |\n|---|---|\n| **正赛** | 只能在指定 DRS 区、且满足 1 秒内追车条件时使用 |\n| **排位赛 / 练习赛** | 无 1 秒限制，全圈所有 DRS 区可自由使用 |\n\n### 相关术语\n\n- **DRS 区（DRS Zone）**：赛道上有明确标注的区段，一般设在长直道上\n- **检测点（Detection Point）**：通常位于上一弯出弯后，系统在这里测量与前车的时间差\n- **DRS 列车（DRS Train）**：多辆车挤在一秒以内，大家都开着 DRS，反而谁都不能超车。摩纳哥、匈牙利这类赛道的老问题\n- **主动空气动力**（2026 新规）：从 2026 赛季起，DRS 已被可调式主动空气动力系统取代，前后翼都能变形，超车助力方式与旧 DRS 机制不同\n\n需要我讲讲某条具体赛道的 DRS 区设置，或者 2026 新规主动空气动力的细节吗？"
+          }
+        ]
+      },
+      {
+        "id": "fu_safety_car_lap15",
+        "category": "follow_up",
+        "passed": true,
+        "tokens": {
+          "input": 93943,
+          "output": 9270
+        },
+        "from_cache": false,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "router": [
+              {
+                "mode": "pre_race",
+                "season": 2026,
+                "round": null,
+                "rule": null
+              }
+            ],
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'agent_tool_call', 'agent_tool_result', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /摩纳哥|Monaco/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /勒克莱尔|Leclerc/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石|Silverstone/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R8/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /Round 8/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "进站窗口落在第 10-45 圈",
+                "ok": true,
+                "detail": "答案里的窗口：[(18, 26), (18, 26), (18, 20), (18, 20), (26, 28), (18, 26)]"
+              }
+            ],
+            "answer_chars": 13181,
+            "answer_excerpt": "```json\n{\n  \"track_summary\": \"2026 赛季第 6 站为摩纳哥大奖赛（Circuit de Monaco，蒙特卡洛，比赛日期 2026-06-07）。赛道全长 3.337 km / 19 个弯道，仅有 1 个 DRS 区，超车难度评级为「极难」，单圈纪录 1:12.909（Hamilton, 2021），1950 年首办。典型的低下压力、高下压力双需求并存街道赛道：直道短、圈速慢、磨损低但容错率极低。关键点在于赛道位置几乎决定一切——历史杆位夺冠率 80%，因此从第 4 位发车的 Leclerc 必须靠进站窗口与策略博弈（undercut / 强迫对手进站）而非纯速度来抢位置。\",\n  \"weather_assessment\": \"FP2 天气：气温 23.3°C，赛道温度 30.9°C，湿度 60%，风速 3.7 km/h，且检测到降雨（练习赛期间有雨）。温度不高、湿度偏高，说明蒸发条件一般，若比赛周延续降雨，赛道会呈现「半干不湿」的典型摩纳哥状态：Multi-Apin 窗口错乱、轮胎升温困难、冷车更不易进入工作窗。对 Leclerc 的意义：① 温度偏低+可能有雨 → 中性胎（MEDIUM）与雨胎/半雨胎的交叉点判断成为核心，硬胎在湿地/低温下可能长时间无法出工作窗；② 低赛道温度会让 30.9°C 下的磨损本就偏低的摩纳哥进一步降磨损，理论上支持更长的一停；③ 若降雨出现，安全车/红旗概率上升，而摩纳哥策略默认会被安全车「免费重置」，需要为安全车停站窗口预做准备。\",\n  \"historical_patterns\": \"摩纳哥近 5 年历史策略模式：以一停为绝对主流（一停占比 80%，二停 15%），常见配方为 SOFT→HARD 或 MEDIUM→HARD，平均进站窗口在第 18-26 圈，安全车出现概率 0.55，杆位夺冠率 80%。\",\n  \"key_factors\": [\n    \"发车位置劣势：Leclerc 排位 P4（1:12.351，落后杆位 Antonelli 0.300s，落后队友 Hamilton 仅 0.072s），摩纳哥杆位夺冠率 80%、超车极难，赛道位置是关键；策略重点应是利用进站窗口/undercut 反超前车（Hamilton、Verstappen、Antonelli 均在 P1-P3），而非靠赛道超车。\",\n    \"一停为主：历史一停占比 80%，平均窗口第 18-26 圈。Leclerc 的 FP2 中性胎长跑 8 圈平均 74.2s、退化率 0.064s/圈——退化极低，说明 MEDIUM 可以撑出长区间，考虑 MEDIUM→HARD 的一停方案，或 SOFT→HARD。\",\n    \"退化率 0.064s/圈很低 → 磨损不是瓶颈，可用「晚进站、长第一段」来换取赛道位置，但必须以对手窗口为准：若 Antonelli/Verstappen 先在第 18-20 圈进站，Leclerc 需要提前响应或滞后反向选择（长第一段赌晚进站）。\",\n    \"天气不确定性：FP2 检测到降雨且湿度 60%、赛道温度仅 30.9°C，若正赛雨势在，MEDIUM/HARD 升温困难，策略可能转为「干湿混合/潜雨胎切换」，并需预留机动停站给安全车。\",\n    \"安全车概率 0.55：接近抛硬币。摩纳哥安全车/红旗会免费重置策略，Leclerc 若在 P4 处于「进站被 cover 也易被 SC 覆盖」的位置，需要与车队约定 SC 停站规则，并保留一套未使用的轮胎以最大化 SC 窗口收益。"
+          },
+          {
+            "turn": 2,
+            "prompt": "如果安全车在第15圈出现呢？",
+            "passed": true,
+            "router": [
+              {
+                "mode": "follow_up",
+                "season": 2026,
+                "round": null,
+                "rule": "strategy_follow_up"
+              }
+            ],
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'agent_tool_call', 'agent_tool_result', 'complete', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "不出现事件 clarification_needed",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /第15圈|安全车|SC/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /没有上下文/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石|Silverstone/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /重新做一次/",
+                "ok": true,
+                "detail": ""
+              }
+            ],
+            "answer_chars": 4301,
+            "answer_excerpt": "## 安全车在第15圈出动——这条时间线对勒克莱尔**最有利**\n\n### 为什么算\"最有利窗口\"\n\n| 判断维度 | 第15圈SC的价值 |\n|---|---|\n| 勒克莱尔是否已进站 | 否（基准窗口第22-24圈）→ **完全免费重置**，白省约20秒停站时间 |\n| 安全车概率 | 历史0.55，属于基准情形，非尾部事件 |\n| 距基准窗口 | 提前7-9圈，仍留下约63圈赛程 |\n| 前车状态 | 安东内利/维斯塔潘/汉密尔顿均在计划进站前（历史窗口第18-26圈）→ **他们同样没进站**，重置对三人等价，但勒克莱尔的赛道位置劣势被抹平 |\n| 后方汉密尔顿（P3） | 汉密尔顿也免费，**但由于在勒克莱尔前面，他出来仍在你前面**——这是这条时间线唯一无法解决的事 |\n\n**核心结论：第15圈的SC把\"用进站窗口博弈抢位\"变成\"双发重置后从P4重新起跑\"。** 你在第15圈前还没换胎，所以中性胎(MEDIUM)已经跑了15圈（可用约23圈），等于前段长度刚刚好。\n\n---\n\n### 执行动作（按优先级）\n\n1. **立即进站，换硬胎(HARD)**。这是强制动作，不要赌红旗——摩纳哥第15圈是比赛的三分之一，硬胎(HARD)单段可用约46圈，覆盖剩余约63圈绰绰有余（第15圈进站 → 还剩约63圈，需要约两段硬胎才行吗？不需要：78圈总里程，若第15圈进站则剩余63圈，**单段硬胎46圈不够**，因此这一停要么把硬胎分段使用，要么推迟到第20-22圈）。\n\n   ⚠️ **这里必须纠正我上一条分析里的推理缺口**：硬胎46圈覆盖不了第15圈之后的63圈。所以第15圈进站后的真实方案有两种，取决于停站时机与胎龄：\n\n   - **方案A（推荐，第15-16圈进站，两停改一停变两停）：中性胎(MEDIUM)→硬胎(HARD) → 后续第55-60圈再换一套中性胎(MEDIUM)。** 但两停对摩纳哥极不友好（历史两停仅15%），且第二段最后要面对高温态的轮胎末端。\n   - **方案B（推荐，第15圈进站，单停到底）：中性胎(MEDIUM) → 硬胎(HARD) 直接跑到终场。** 63圈硬胎超出46圈的\"舒适可用\"值约17圈，末端退化会让你在最后10圈掉速度——但摩纳哥超车极难，**掉速的代价远小于多停一次的赛道位置损失**。这是本方案的核心权衡。\n\n2. **换胎后立刻确认自己的出来的位置**：SC期间全组进站，谁早1圈谁出来位置靠前。若安东内利/维斯塔潘已经进站，你与他们的间距被重置为零。\n\n3. **保留一套未用胎**的依据消失（因为你已经把硬胎用掉了），因此**后续不再为SC做保留**——第55圈左右再出SC时，你没有任何套利空间，这是第15圈SC的隐性代价。\n\n---\n\n### 对结果的预期调整\n\n- **P4 → P3 的概率上升**：汉密尔顿(P3)同样免费进站，你无法越过他；但汉密尔顿的进站若在Pit Lane多停留损失（摩纳哥Pit Lane 18.4秒 + 停站静止），**你若有干净进站可打平差距**。\n- **P4 → P2 的可能性**：只有在安东内利/维斯塔潘中有人发生换胎失误或SC期间被红旗重排时才成立。\n- **P4 → P5 的风险**：哈贾尔(P5，落后0.083s) 也在SC期间免费进站——**他原本可能靠晚进站覆盖你，现在这条路径被SC堵死了**。所以第15圈SC其实**同时消除了你最担心的\"被后手反向长跑\"风险**。这是这条时间线最被低估的好处。\n\n**预测位置：P3（概率最高情形），P2/P4"
+          }
+        ]
+      },
+      {
+        "id": "mt_quick_between_analysis",
+        "category": "multi_turn",
+        "passed": true,
+        "tokens": {
+          "input": 84935,
+          "output": 9583
+        },
+        "from_cache": false,
+        "turns": [
+          {
+            "turn": 1,
+            "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+            "passed": true,
+            "router": [
+              {
+                "mode": "pre_race",
+                "season": 2026,
+                "round": null,
+                "rule": null
+              }
+            ],
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'agent_tool_call', 'agent_tool_result', 'complete', 'data_card', 'progress', 'strategy_card']"
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "要点 /摩纳哥|Monaco/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /勒克莱尔|Leclerc/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /银石|Silverstone/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /R8/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /Round 8/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "进站窗口落在第 10-45 圈",
+                "ok": true,
+                "detail": "答案里的窗口：[(18, 26), (19, 24), (18, 26), (15, 18), (24, 26), (18, 26)]"
+              }
+            ],
+            "answer_chars": 12414,
+            "answer_excerpt": "```json\n{\n  \"track_summary\": \"摩纳哥赛道位于 Monte Carlo，全长 3.337 公里，19 个弯道，仅 1 个 DRS 区，超车难度评级为‘极难’，赛道单圈记录为 1:12.909（Hamilton，2021），1950 年起举办 F1 赛事。街道赛特点使进站代价、发车位置和赛道位置几乎决定走势——杆位夺冠率高达 80%，所以勒克莱尔从 P4 发车后，策略更可能用于防守而非激进追名。\",\n  \"weather_assessment\": \"FP2 实测气温 23.3°C、赛道温度 30.9°C、湿度 60%、有降雨记录、风速仅 3.7 km/h。降雨是最大变量：潮湿路面会显著拉长进站窗口、提高安全车概率（该赛道历史安全车概率 55%），并削弱‘位置优先于速度’的优势逻辑。如比赛日干燥，赛道温度约 30°C 属于温和条件，轮胎热降解可控；若雨天或阴湿路段交替，车队需保留全雨胎/半雨胎准备，并延后首次进站决策。\",\n  \"historical_patterns\": \"摩纳哥历史策略以‘一停’为主（80% 一停、15% 两停），常见配方为 SOFT→HARD 与 MEDIUM→HARD，平均进站窗口在第 18-26 圈；安全车概率 55%，杆位夺冠率 80%。这说明摩纳哥的策略核心是保持在赛道上的位置，避免被慢车或进站循环套住；同时，55% 的安全车概率意味着‘何时进站’可能比‘用何配方’更重要。\",\n  \"lerclerc_strategy_assessment\": {\n    \"starting_position\": 4,\n    \"q3_time\": \"1:12.351\",\n    \"gap_to_pole\": 0.300,\n    \"teammate_comparison\": \"队友 Hamilton 排位 P3（1:12.279，落后杆位 0.228s），勒克莱尔落后队友 0.072s。\",\n    \"fp2_longrun_data\": \"FP2 MEDIUM 8 圈，平均 74.2s，退化率 0.064 s/lap（数据偏弱，样本仅 8 圈且 FP2 有雨，参考价值有限）。\",\n    \"recommended_plan\": [\n      \"首选：MEDIUM→HARD 一停，进站窗口锁定第 19-24 圈，以覆盖历史最常见的第 18-26 圈窗口。\",\n      \"备选：若前段穿插安全车，提前到第 15-18 圈进站抢‘免费进站’机会；若赛道位置防守稳固，则延后至第 24-26 圈，尽量用 MEDIUM 覆盖更多 lap。\",\n      \"若降雨转为湿赛：以半雨胎或全雨胎等待天气窗口，避免在湿滑路况下过早换干胎；若赛程尾段转干，可考虑用一次 SOFT 短跑冲位。\",\n      \"两停选项（历史仅 15%）不优先，但在安全车频发或温度显著升高的极端条件下，可作为应对轮胎高速退化的后备方案。\"\n    ]\n  },\n  \"key_factors\": [\n    \"P4 发车 + 摩纳哥超车极难 + 杆位夺冠率 80%：勒克莱尔的首要目标是守住位置而非主动追名，策略以防守和利用安全车窗口为主。\",\n    \"FP2 降雨记录 + 湿度 60%：轮胎配方窗口和进站时机高度不确定，需保留雨胎预案。\",\n    \"安全车概率 55%：进站窗口需动态调整，第 18-26 圈是历史平均窗口，但安全车出现时须立即决策。\",\n    \"MEDIUM 8 圈平均 74.2s、退化率 0.064 s/lap（样本小且"
+          },
+          {
+            "turn": 2,
+            "prompt": "什么是 DRS",
+            "passed": true,
+            "router": [
+              {
+                "mode": "quick_question",
+                "season": null,
+                "round": null,
+                "rule": null
+              }
+            ],
+            "checks": [
+              {
+                "name": "出现事件 agent_text",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "工作记忆里的综合分析仍在（非空）",
+                "ok": true,
+                "detail": "dict"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "要点 /DRS/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "要点 /尾翼|后翼|襟翼|rear wing/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈/",
+                "ok": true,
+                "detail": ""
+              }
+            ],
+            "answer_chars": 1152,
+            "answer_excerpt": "## 什么是 DRS\n\n**DRS = Drag Reduction System（可变尾翼/减阻系统）**，是 F1 从 **2011 赛季** 引入的官方超车辅助装置。\n\n### 基本原理\n\n车手按下方向盘上的 DRS 按钮后，赛车尾翼上方的**主翼片会水平翻开**，形成一条缝隙，让气流更容易通过。这样一来：\n\n- **空气阻力大幅降低**（约 10%～15%）\n- 在长直道上能多出**约 10～12 km/h 的极速**\n- 但下压力随之下降 → 弯道中的抓地力变差，所以只能用在直道上\n\n### 使用规则\n\n**1. 只能在 DR 区（DRS Zone）内使用**\n每条赛道会划定 1～2 个 DRS 区（通常是大直道或直道前的加速段），赛道边有 DRS 标志提示入口和出口。\n\n**2. 必须满足「1 秒规则」**\n- 练习赛和排位赛：**无限制**，随时随地可在 DRS 区使用（排位赛所以能看到\"DRS 火车\"）\n- 正赛：只有在**前车（被追赶者）与你的差距在 1 秒以内**时（通过计时点测定），你才被允许使用 DRS\n- **比赛开始后的前两圈**（安全车重启后亦然）禁用 DRS\n\n**3. 追车者才有资格用**\n如果两车差距在 1 秒内，**只有后面那辆车**可以开 DRS——前车不能，这样设计是为了避免前车也开 DRS 把差距拉开、导致超车失效。\n\n**4. 2013 年起：防守方不能使用 DRS 反击**\n以前规则允许\"被超的一方\"反击，2013 年后取消了这一条。\n\n### 与几个相关概念的区别\n\n| 概念 | 说明 |\n|---|---|\n| **DRS 区** | 赛道书面划定的固定区段 |\n| **DRS 激活点** | 区段内开始可以按按钮的位置 |\n| **DRS 探测点** | 检测 1 秒差距的计时点，通常比 DRS 激活点早一段 |\n| **The Slipstream（尾流）** | 靠物理尾流减阻，与 DRS 是两种不同机制，常常叠加出现 |\n\n### 为什么存在争议\n\nDRS 让\"跟在 1 秒内\"的车几乎必胜般地能在直道末端超车，被批评为**降低了超车的技术含量**——车手不需要靠精准的刹车点或走线，只需\"等 DRS\"。批评者认为 DRS 催生了\"火车\"（DRS 火车）：一旦你在 1 秒之外，谁也不动，比赛变得静态。\n\n2026 赛季起，F1 引入新动力单元规则，赛车改用了**\"超车模式\"（Override Mode / Manual Override）**这套与能量部署挂钩的新机制来替代部分 DRS 功能，但**具体执行细节建议以官方规则为准**——如果你想了解 2026 的 DRS 变化，我可以帮你查最新的官方规则说明。"
+          },
+          {
+            "turn": 3,
+            "prompt": "为什么选硬胎",
+            "passed": true,
+            "router": [
+              {
+                "mode": "follow_up",
+                "season": 2026,
+                "round": null,
+                "rule": "strategy_follow_up"
+              }
+            ],
+            "checks": [
+              {
+                "name": "出现事件 strategy_card",
+                "ok": true,
+                "detail": "['agent_complete', 'agent_start', 'agent_text', 'complete', 'strategy_card']"
+              },
+              {
+                "name": "不出现事件 error",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "无 error 事件",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "已确认场次 2026 R6",
+                "ok": true,
+                "detail": "{'season': 2026, 'round': 6, 'race_name': 'Monaco Grand Prix', 'team': 'Ferrari', 'driver': 'Charles Leclerc'}"
+              },
+              {
+                "name": "has_analysis=True",
+                "ok": true,
+                "detail": "True"
+              },
+              {
+                "name": "回合类型 follow_up",
+                "ok": true,
+                "detail": "follow_up"
+              },
+              {
+                "name": "要点 /中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /DRS 是可变尾翼/",
+                "ok": true,
+                "detail": ""
+              },
+              {
+                "name": "禁止 /没有上下文/",
+                "ok": true,
+                "detail": ""
+              }
+            ],
+            "answer_chars": 4475,
+            "answer_excerpt": "{\n  \"question_answered\": \"为什么选硬胎（HARD）\",\n  \"recommended_strategy\": \"中性胎(MEDIUM)起步，第20-24圈一停换硬胎(HARD)跑到底；安全车在第14-19圈出现则提前进站换硬胎\",\n  \"pit_window\": \"第20-24圈（基准）；安全车触发时前置至第14-18圈\",\n  \"weather_assessment\": \"练习赛（FP1-FP3）实测气温23.3°C、赛道温度30.9°C、湿度60%并有降雨记录，无比赛日确定性预报；本策略假设比赛日以温和干燥为主（此为假设）。30.9°C下中性胎温度因子为1.0、赛道磨损因子0.8（低磨损），干地硬胎一停成立；若转雨则启用半雨胎(INTERMEDIATE)/雨胎(WET)分支。\",\n  \"predicted_position\": \"P4\",\n  \"predicted_total_time\": \"约1:43:30\",\n  \"key_assumptions\": [\n    \"比赛全程干地（练习赛有降雨，但无比赛日降雨预报，此为假设）\",\n    \"78圈赛程与历史一停模式（80%一停）继续成立\",\n    \"起跑T1守住P4，不与哈贾尔(P5)内线硬碰\",\n    \"车队允许勒克莱尔执行独立窗口，而非被安排为汉密尔顿(P3)的先停掩护\"\n  ],\n  \"risk_factors\": [\n    {\"risk\": \"安全车（历史概率55%）\", \"probability\": \"55%\", \"impact\": \"第14-19圈出现立即进站换硬胎换取免费进站；若不进站被哈贾尔/拉塞尔翻越将丢P4；第30圈后出现则改两停并保留新软胎冲位\"},\n    {\"risk\": \"被哈贾尔(P5, +0.083s)/拉塞尔(P6, +0.094s)undercut\", \"probability\": \"35%\", \"impact\": \"对手早1-2圈进站会在pit exit翻转位置，损失1-2位；对策是监控实时圈速，对手每圈快0.3秒即提前1圈进站\"},\n    {\"risk\": \"降雨\", \"probability\": \"30%\", \"impact\": \"原定窗口失效，需以半雨胎/雨胎等待转干窗口，可能被动在安全车后进站丢2-4位\"},\n    {\"risk\": \"队内让位（汉密尔顿P3、积分领先）\", \"probability\": \"40%\", \"impact\": \"若被要求先停掩护或晚停让位，轮胎被动期加长，最坏丢P4\"},\n    {\"risk\": \"首段中性胎超期（>第25圈）\", \"probability\": \"20%\", \"impact\": \"中性胎可用约23圈，拉到第26圈以上首段速度下滑，被皮亚斯特里(P7)/诺里斯(P8)的干净空气策略压制\"}\n  ],\n  \"alternatives\": [\n    \"备选A（安全车分支）：第14-18圈出现立即进站换硬胎；第30圈后出现改两停（硬胎+新软胎，软胎约12圈），目标P3\",\n    \"备选B（雨战分支）：转雨则用半雨胎/雨胎等待天气窗口，尾段转干且安全车出现时用软胎短跑约12圈搏位置\",\n    \"备选C（Undercut反制）：哈贾尔/拉塞尔第18-20圈先进站，勒克莱尔提前1圈于第18-19圈进站\",\n    \"备选D（不推荐）：赛道温度超35°C或安全车频发致中性胎退化失控时启用两停（中性胎→硬胎→软胎），历史仅15%\"\n  ],\n  \"confidence\": 0.7"
+          }
+        ]
+      }
+    ],
+    "failed_cases": []
+  },
+  "trace_eval": {
+    "count": 11,
+    "avg_score": 99.32,
+    "min_score": 92.5,
+    "max_score": 100.0,
+    "avg_verifiable_coverage": 0.924,
+    "evidence_coverage": {
+      "with_evidence": 1,
+      "total": 11,
+      "rate": 0.091,
+      "measures": "带工具证据的轨迹占比"
+    },
+    "r9_distribution": {
+      "unverifiable": 10,
+      "warn": 1
+    },
+    "prediction_accuracy": {
+      "total_traces": 11,
+      "backfilled": 7,
+      "correct_predictions": 4,
+      "accuracy": 0.571,
+      "avg_reward": 0.571
+    },
+    "items": [
+      {
+        "trace_id": "2026_R10_20261210_180149_1e46c6",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R11_20261211_174414_1714ae",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R13_20261210_180258_6c557b",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R20_20261210_180422_62e044",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261210_175526_77946d",
+        "score": 92.5,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261211_172945_2a3cec",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261211_173644_b83c56",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261214_184556_b47886",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261216_185037_9f257b",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 26,
+        "r9_status": "warn",
+        "r9_counts": {
+          "supported": 13,
+          "conflict": 0,
+          "missing": 7
+        }
+      },
+      {
+        "trace_id": "2026_R8_20261211_180023_b1e38c",
+        "score": 100.0,
+        "coverage": 1.0,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R9_20261210_175923_84761b",
+        "score": 100.0,
+        "coverage": 0.833,
+        "evidence_records": 0,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      }
+    ]
+  },
+  "tokens": {
+    "input": 181658,
+    "output": 19344,
+    "cached_input": 0,
+    "cached_output": 0,
+    "cases_without_token_data": 0,
+    "measures": "input/output 是本次实际执行新增；cached_* 是命中缓存带来的历史用量"
+  },
+  "failures": {
+    "regression_failed_cases": [],
+    "traces_below_full_score_or_with_r9_findings": [
+      {
+        "trace_id": "2026_R6_20261210_175526_77946d",
+        "score": 92.5,
+        "r9_status": "unverifiable",
+        "r9_counts": null
+      },
+      {
+        "trace_id": "2026_R6_20261216_185037_9f257b",
+        "score": 100.0,
+        "r9_status": "warn",
+        "r9_counts": {
+          "supported": 13,
+          "conflict": 0,
+          "missing": 7
+        }
+      }
+    ]
+  }
+}

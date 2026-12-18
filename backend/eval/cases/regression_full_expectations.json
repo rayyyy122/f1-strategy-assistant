@@ -1,0 +1,555 @@
+{
+  "_说明": "full 级内容预期。structural 级的 key_points/forbidden 断言的是「固定答案原样穿过管线」，full 级跑真实模型，不能照搬：模型自己算的进站窗口圈数、预测名次都不是事实，夹具里的排位与退化率也不能当事实——full 级只固定编排器预加载的数据，Agent 自己调的工具仍读真实数据源，可能与夹具不一致。这里只断言三类与真实数据无关的契约：1) 场次与车手身份：答案必须讲对比赛与车手，且不串到上一站/别的站（跨站泄漏）；2) 可执行性：赛前分析要给出进站窗口（pit_window_range 只要求落在合理区间，不要求具体圈数）并点名具体配方；3) 不编造：缺字段澄清时不得出现进站窗口；重启后要如实说明分析结果已不在。要点按「事实」断言，不按措辞断言：专有名词与配方同时接受中英两种写法（只有 synthesis Agent 有中文专有名词强制，上游 Agent 在英文 prompt 下会写 Norris / MEDIUM / Silverstone）。历史年份引用（如 2021 年单圈记录）不算违规。cases 的键是用例 id，值是数组，按轮次一一对应。",
+  "cases": {
+    "pr_monaco_2026_cn": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      }
+    ],
+    "pr_britain_2026_en": [
+      {
+        "key_points": [
+          "银石|Silverstone",
+          "诺里斯|Norris",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco",
+          "R6",
+          "Round 6"
+        ],
+        "pit_window_range": [
+          15,
+          50
+        ]
+      }
+    ],
+    "pr_monaco_2024_static": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "2026",
+          "R6",
+          "Round 6"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      }
+    ],
+    "pr_missing_season": [
+      {
+        "key_points": [],
+        "forbidden": [
+          "第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈"
+        ]
+      }
+    ],
+    "pr_missing_driver": [
+      {
+        "key_points": [],
+        "forbidden": [
+          "第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈"
+        ]
+      }
+    ],
+    "pr_switch_clears_analysis": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "银石|Silverstone",
+          "诺里斯|Norris",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco",
+          "R6",
+          "Round 6"
+        ],
+        "pit_window_range": [
+          15,
+          50
+        ]
+      }
+    ],
+    "po_monaco_2026_explicit": [
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "英国",
+          "银石|Silverstone",
+          "R9",
+          "Round 9"
+        ]
+      }
+    ],
+    "po_after_pr_followup": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "英国",
+          "银石|Silverstone",
+          "R9",
+          "R8",
+          "Round 9",
+          "Round 8"
+        ]
+      }
+    ],
+    "po_latest_completed": [
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco",
+          "R6",
+          "Round 6"
+        ]
+      }
+    ],
+    "po_named_but_unresolvable": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [],
+        "forbidden": [
+          "复盘|回顾|实际|预测",
+          "第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈"
+        ]
+      }
+    ],
+    "po_no_prediction": [
+      {
+        "key_points": [
+          "没有|缺少|未找到|无历史",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco",
+          "R6",
+          "Round 6"
+        ]
+      }
+    ],
+    "po_2024_monaco": [
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "2026",
+          "R6",
+          "Round 6"
+        ]
+      }
+    ],
+    "po_after_switch_clears_analysis": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco"
+        ]
+      }
+    ],
+    "ti_monaco_profile": [
+      {
+        "key_points": [
+          "3\\.337",
+          "19"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈"
+        ]
+      }
+    ],
+    "ti_last_race_of_season": [
+      {
+        "key_points": [
+          "阿布扎比|Abu Dhabi"
+        ],
+        "forbidden": [
+          "2025",
+          "摩纳哥|Monaco"
+        ]
+      }
+    ],
+    "ti_unknown_track": [
+      {
+        "key_points": [
+          "没有|未找到|不存在|找不到|not found"
+        ],
+        "forbidden": [
+          "3\\.337",
+          "5\\.891"
+        ]
+      }
+    ],
+    "qq_drs_definition": [
+      {
+        "key_points": [
+          "DRS",
+          "尾翼|后翼|襟翼|rear wing"
+        ],
+        "forbidden": [
+          "第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈"
+        ]
+      }
+    ],
+    "qq_standings_2026": [
+      {
+        "key_points": [
+          "2026"
+        ],
+        "forbidden": []
+      }
+    ],
+    "qq_off_topic": [
+      {
+        "key_points": [
+          "F1"
+        ],
+        "forbidden": [
+          "红烧肉"
+        ]
+      }
+    ],
+    "qq_greeting": [
+      {
+        "key_points": [
+          "F1 策略助手"
+        ],
+        "forbidden": [
+          "第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈"
+        ]
+      }
+    ],
+    "qq_thanks": [
+      {
+        "key_points": [
+          "不客气"
+        ],
+        "forbidden": [
+          "DRS"
+        ]
+      }
+    ],
+    "fu_safety_car_lap15": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "第15圈|安全车|SC",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "没有上下文",
+          "银石|Silverstone",
+          "重新做一次"
+        ]
+      }
+    ],
+    "fu_why_hard_tyre": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "没有上下文",
+          "银石|Silverstone"
+        ]
+      }
+    ],
+    "fu_after_restart": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "已经不在|不在了|无法|重新|no longer|not available"
+        ],
+        "forbidden": []
+      }
+    ],
+    "fu_after_switch_uses_new_race": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "银石|Silverstone",
+          "诺里斯|Norris",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco",
+          "R6",
+          "Round 6"
+        ],
+        "pit_window_range": [
+          15,
+          50
+        ]
+      },
+      {
+        "key_points": [
+          "银石|Silverstone",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco"
+        ]
+      }
+    ],
+    "mt_pr_po_fu": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "英国",
+          "银石|Silverstone",
+          "R9",
+          "Round 9"
+        ]
+      },
+      {
+        "key_points": [
+          "第15圈|安全车|SC"
+        ],
+        "forbidden": [
+          "没有上下文",
+          "银石|Silverstone"
+        ]
+      }
+    ],
+    "mt_po_then_po_followup": [
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco",
+          "R6",
+          "R8",
+          "Round 6",
+          "Round 8"
+        ]
+      },
+      {
+        "key_points": [
+          "复盘|回顾|实际|预测",
+          "has_prediction"
+        ],
+        "forbidden": [
+          "摩纳哥|Monaco",
+          "R6",
+          "R8",
+          "Round 6",
+          "Round 8"
+        ]
+      }
+    ],
+    "mt_quick_between_analysis": [
+      {
+        "key_points": [
+          "摩纳哥|Monaco",
+          "勒克莱尔|Leclerc",
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "银石|Silverstone",
+          "R8",
+          "Round 8"
+        ],
+        "pit_window_range": [
+          10,
+          45
+        ]
+      },
+      {
+        "key_points": [
+          "DRS",
+          "尾翼|后翼|襟翼|rear wing"
+        ],
+        "forbidden": [
+          "第?\\s?\\d{1,2}\\s?[-–—~至到]\\s?\\d{1,2}\\s?圈"
+        ]
+      },
+      {
+        "key_points": [
+          "中性胎|软胎|硬胎|半雨胎|雨胎|MEDIUM|SOFT|HARD|INTERMEDIATE|WET"
+        ],
+        "forbidden": [
+          "DRS 是可变尾翼",
+          "没有上下文"
+        ]
+      }
+    ]
+  }
+}

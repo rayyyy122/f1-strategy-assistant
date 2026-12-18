@@ -35,3 +35,9 @@ frontend/dist/
 
 # Claude local settings
 .claude/
+
+# 评测运行缓存与临时日志（报告本身要提交，这些不要）
+reports/*cache*.jsonl
+reports/*.log
+reports/probe_*
+reports/_tmp_*

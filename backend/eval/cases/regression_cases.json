@@ -1,0 +1,953 @@
+{
+  "_说明": "回归集。fixtures 是固定数据；cases 引用 fixtures 名称。每轮固定：prompt、router_intent（路由结果）、agents（Agent 固定输出与工具证据）、data（数据源）、expect（预期要点与禁止内容）。structural 级别下全部取固定值，不打 LLM 不走网络。",
+  "fixtures": {
+    "schedule_2026": [
+      {"round": 1, "raceName": "Australian Grand Prix", "date": "2026-03-08", "Circuit": {"circuitName": "Albert Park Grand Prix Circuit", "Location": {"country": "Australia", "locality": "Melbourne"}}},
+      {"round": 2, "raceName": "Chinese Grand Prix", "date": "2026-03-15", "Circuit": {"circuitName": "Shanghai International Circuit", "Location": {"country": "China", "locality": "Shanghai"}}},
+      {"round": 3, "raceName": "Japanese Grand Prix", "date": "2026-03-29", "Circuit": {"circuitName": "Suzuka Circuit", "Location": {"country": "Japan", "locality": "Suzuka"}}},
+      {"round": 4, "raceName": "Miami Grand Prix", "date": "2026-05-03", "Circuit": {"circuitName": "Miami International Autodrome", "Location": {"country": "USA", "locality": "Miami"}}},
+      {"round": 5, "raceName": "Canadian Grand Prix", "date": "2026-05-24", "Circuit": {"circuitName": "Circuit Gilles Villeneuve", "Location": {"country": "Canada", "locality": "Montreal"}}},
+      {"round": 6, "raceName": "Monaco Grand Prix", "date": "2026-06-07", "Circuit": {"circuitName": "Circuit de Monaco", "Location": {"country": "Monaco", "locality": "Monte Carlo"}}},
+      {"round": 7, "raceName": "Barcelona Grand Prix", "date": "2026-06-14", "Circuit": {"circuitName": "Circuit de Barcelona-Catalunya", "Location": {"country": "Spain", "locality": "Barcelona"}}},
+      {"round": 8, "raceName": "Austrian Grand Prix", "date": "2026-06-28", "Circuit": {"circuitName": "Red Bull Ring", "Location": {"country": "Austria", "locality": "Spielberg"}}},
+      {"round": 9, "raceName": "British Grand Prix", "date": "2026-07-05", "Circuit": {"circuitName": "Silverstone Circuit", "Location": {"country": "UK", "locality": "Silverstone"}}},
+      {"round": 10, "raceName": "Belgian Grand Prix", "date": "2026-07-19", "Circuit": {"circuitName": "Circuit de Spa-Francorchamps", "Location": {"country": "Belgium", "locality": "Spa"}}},
+      {"round": 11, "raceName": "Hungarian Grand Prix", "date": "2026-07-26", "Circuit": {"circuitName": "Hungaroring", "Location": {"country": "Hungary", "locality": "Budapest"}}},
+      {"round": 12, "raceName": "Dutch Grand Prix", "date": "2026-08-23", "Circuit": {"circuitName": "Circuit Zandvoort", "Location": {"country": "Netherlands", "locality": "Zandvoort"}}},
+      {"round": 13, "raceName": "Italian Grand Prix", "date": "2026-09-06", "Circuit": {"circuitName": "Autodromo Nazionale Monza", "Location": {"country": "Italy", "locality": "Monza"}}},
+      {"round": 14, "raceName": "Spanish Grand Prix", "date": "2026-09-13", "Circuit": {"circuitName": "Madring", "Location": {"country": "Spain", "locality": "Madrid"}}},
+      {"round": 15, "raceName": "Azerbaijan Grand Prix", "date": "2026-09-26", "Circuit": {"circuitName": "Baku City Circuit", "Location": {"country": "Azerbaijan", "locality": "Baku"}}},
+      {"round": 16, "raceName": "Bahrain Grand Prix", "date": "2026-10-04", "Circuit": {"circuitName": "Bahrain International Circuit", "Location": {"country": "Bahrain", "locality": "Sakhir"}}},
+      {"round": 17, "raceName": "Singapore Grand Prix", "date": "2026-10-11", "Circuit": {"circuitName": "Marina Bay Street Circuit", "Location": {"country": "Singapore", "locality": "Marina Bay"}}},
+      {"round": 18, "raceName": "United States Grand Prix", "date": "2026-10-25", "Circuit": {"circuitName": "Circuit of the Americas", "Location": {"country": "USA", "locality": "Austin"}}},
+      {"round": 19, "raceName": "Mexico City Grand Prix", "date": "2026-11-01", "Circuit": {"circuitName": "Autódromo Hermanos Rodríguez", "Location": {"country": "Mexico", "locality": "Mexico City"}}},
+      {"round": 20, "raceName": "Brazilian Grand Prix", "date": "2026-11-08", "Circuit": {"circuitName": "Autódromo José Carlos Pace", "Location": {"country": "Brazil", "locality": "São Paulo"}}},
+      {"round": 21, "raceName": "Las Vegas Grand Prix", "date": "2026-11-22", "Circuit": {"circuitName": "Las Vegas Strip Circuit", "Location": {"country": "USA", "locality": "Las Vegas"}}},
+      {"round": 22, "raceName": "Qatar Grand Prix", "date": "2026-11-29", "Circuit": {"circuitName": "Lusail International Circuit", "Location": {"country": "Qatar", "locality": "Al Daayen"}}},
+      {"round": 23, "raceName": "Abu Dhabi Grand Prix", "date": "2026-12-06", "Circuit": {"circuitName": "Yas Marina Circuit", "Location": {"country": "UAE", "locality": "Abu Dhabi"}}}
+    ],
+    "schedule_2026_no_britain": [
+      {"round": 6, "raceName": "Monaco Grand Prix", "date": "2026-06-07", "Circuit": {"circuitName": "Circuit de Monaco", "Location": {"country": "Monaco", "locality": "Monte Carlo"}}},
+      {"round": 8, "raceName": "Austrian Grand Prix", "date": "2026-06-28", "Circuit": {"circuitName": "Red Bull Ring", "Location": {"country": "Austria", "locality": "Spielberg"}}}
+    ],
+    "schedule_2024": [
+      {"round": 7, "raceName": "Emilia Romagna Grand Prix", "date": "2024-05-19", "Circuit": {"circuitName": "Autodromo Enzo e Dino Ferrari", "Location": {"country": "Italy", "locality": "Imola"}}},
+      {"round": 8, "raceName": "Monaco Grand Prix", "date": "2024-05-26", "Circuit": {"circuitName": "Circuit de Monaco", "Location": {"country": "Monaco", "locality": "Monte Carlo"}}},
+      {"round": 9, "raceName": "Canadian Grand Prix", "date": "2024-06-09", "Circuit": {"circuitName": "Circuit Gilles Villeneuve", "Location": {"country": "Canada", "locality": "Montreal"}}}
+    ],
+    "teams_2026": {
+      "found": true,
+      "teams": [
+        {"value": "Red Bull Racing", "label": "Red Bull Racing"},
+        {"value": "Ferrari", "label": "Ferrari"},
+        {"value": "Mercedes", "label": "Mercedes"},
+        {"value": "McLaren", "label": "McLaren"},
+        {"value": "Aston Martin", "label": "Aston Martin"},
+        {"value": "Alpine", "label": "Alpine"},
+        {"value": "Williams", "label": "Williams"},
+        {"value": "Racing Bulls", "label": "Racing Bulls"},
+        {"value": "Audi", "label": "Audi"},
+        {"value": "Haas", "label": "Haas"},
+        {"value": "Cadillac", "label": "Cadillac"}
+      ]
+    },
+    "rosters_2026": {
+      "Ferrari": {"found": true, "drivers": ["Charles Leclerc", "Lewis Hamilton"]},
+      "McLaren": {"found": true, "drivers": ["Lando Norris", "Oscar Piastri"]},
+      "Red Bull Racing": {"found": true, "drivers": ["Max Verstappen", "Isack Hadjar"]}
+    },
+    "race_data_2026_R6": {
+      "circuit": {"circuitName": "Circuit de Monaco", "Location": {"locality": "Monte Carlo", "country": "Monaco"}},
+      "weather": {"FP2": {"air_temp": 23.3, "track_temp": 30.9, "humidity": 60.0, "rainfall": true, "wind_speed": 3.7}},
+      "practice_longruns": {"FP2": {"LEC": [{"compound": "MEDIUM", "laps": 8, "avg_time": 74.2, "degradation_rate": 0.064}]}},
+      "qualifying": [
+        {"position": "1", "Driver": {"givenName": "Kimi", "familyName": "Antonelli"}, "Constructor": {"name": "Mercedes"}, "Q3": "1:12.051"},
+        {"position": "4", "Driver": {"givenName": "Charles", "familyName": "Leclerc"}, "Constructor": {"name": "Ferrari"}, "Q3": "1:12.300"}
+      ]
+    },
+    "race_data_2026_R9": {
+      "circuit": {"circuitName": "Silverstone Circuit", "Location": {"locality": "Silverstone", "country": "UK"}},
+      "weather": {"FP2": {"air_temp": 19.5, "track_temp": 27.0, "humidity": 55.0, "rainfall": false, "wind_speed": 12.0}},
+      "practice_longruns": {"FP2": {"NOR": [{"compound": "MEDIUM", "laps": 10, "avg_time": 88.4, "degradation_rate": 0.071}]}},
+      "qualifying": [
+        {"position": "1", "Driver": {"givenName": "Lando", "familyName": "Norris"}, "Constructor": {"name": "McLaren"}, "Q3": "1:24.100"},
+        {"position": "2", "Driver": {"givenName": "Max", "familyName": "Verstappen"}, "Constructor": {"name": "Red Bull Racing"}, "Q3": "1:24.350"}
+      ]
+    },
+    "actual_2026_R6": {
+      "results": [
+        {"position": 1, "driver": "Kimi Antonelli", "driver_code": "ANT", "team": "Mercedes", "status": "Finished", "points": 25},
+        {"position": 2, "driver": "Max Verstappen", "driver_code": "VER", "team": "Red Bull Racing", "status": "Finished", "points": 18},
+        {"position": 3, "driver": "Lewis Hamilton", "driver_code": "HAM", "team": "Ferrari", "status": "Finished", "points": 15},
+        {"position": 4, "driver": "Charles Leclerc", "driver_code": "LEC", "team": "Ferrari", "status": "Finished", "points": 12}
+      ],
+      "strategies": {"LEC": {"strategy": "一停", "pit_laps": [21]}}
+    },
+    "actual_2026_R9": {
+      "results": [
+        {"position": 1, "driver": "Lando Norris", "driver_code": "NOR", "team": "McLaren", "status": "Finished", "points": 25},
+        {"position": 2, "driver": "Oscar Piastri", "driver_code": "PIA", "team": "McLaren", "status": "Finished", "points": 18},
+        {"position": 3, "driver": "Max Verstappen", "driver_code": "VER", "team": "Red Bull Racing", "status": "Finished", "points": 15}
+      ],
+      "strategies": {"NOR": {"strategy": "一停", "pit_laps": [29]}}
+    },
+    "actual_2026_R23": {
+      "results": [
+        {"position": 1, "driver": "Max Verstappen", "driver_code": "VER", "team": "Red Bull Racing", "status": "Finished", "points": 25},
+        {"position": 2, "driver": "Lando Norris", "driver_code": "NOR", "team": "McLaren", "status": "Finished", "points": 18}
+      ],
+      "strategies": {"VER": {"strategy": "一停", "pit_laps": [20]}}
+    },
+    "actual_2024_R8": {
+      "results": [
+        {"position": 1, "driver": "Charles Leclerc", "driver_code": "LEC", "team": "Ferrari", "status": "Finished", "points": 25},
+        {"position": 2, "driver": "Oscar Piastri", "driver_code": "PIA", "team": "McLaren", "status": "Finished", "points": 18}
+      ],
+      "strategies": {"LEC": {"strategy": "一停", "pit_laps": [17]}}
+    },
+    "agents_pr_monaco": {
+      "intake": {"data": {"extracted": {}}},
+      "race_context": {
+        "text": "摩纳哥赛道 3.337km、19 弯，练习赛有降雨。",
+        "data": {"track_summary": "街道赛道，超车极难", "weather_assessment": "练习赛降雨，正赛按干地", "historical_patterns": "历史一停为主", "key_factors": ["安全车"]},
+        "evidence": [
+          {"tool": "get_circuit_profile", "params": {"track_name": "摩纳哥"}, "result": {"found": true, "circuit_name": "Circuit de Monaco", "length_km": 3.337, "corners": 19}},
+          {"tool": "get_historical_strategies", "params": {"track_name": "摩纳哥", "years": 5}, "result": {"found": true, "one_stop_pct": 80, "avg_pit_window": "18-26", "safety_car_probability": 0.55}},
+          {"tool": "get_weather_forecast", "params": {"year": 2026, "round_num": 6}, "result": {"air_temp_c": 23.3, "track_temp_c": 30.9, "humidity_pct": 60.0, "rainfall_detected": true, "wind_speed_kmh": 3.7}}
+        ]
+      },
+      "tire_strategist": {
+        "text": "建议中性胎起步，第20-24圈进站换硬胎。",
+        "data": {"recommended_compound": "MEDIUM", "pit_window_start": 20, "pit_window_end": 24, "degradation_rate_medium": 0.064, "stint_length_estimate": 23, "alternatives": [], "confidence": 0.6, "reasoning": "中性胎可用约23圈"},
+        "evidence": [
+          {"tool": "get_practice_longruns", "params": {"year": 2026, "round_num": 6}, "result": {"FP2": {"LEC": [{"compound": "MEDIUM", "laps": 8, "avg_time": 74.2, "degradation_rate": 0.064}]}}},
+          {"tool": "calc_degradation_curve", "params": {"compound": "MEDIUM", "avg_lap_time": 74.2, "track_temp_c": 30.9}, "result": {"compound": "MEDIUM", "adjusted_degradation": 0.064, "estimated_useful_laps": 23}}
+        ]
+      },
+      "competitor_analyst": {
+        "text": "主要对手是汉密尔顿，排在勒克莱尔之前。",
+        "data": {"threats": ["Lewis Hamilton"], "grid_assessment": "勒克莱尔P4", "form_analysis": "稳定", "key_battles": []},
+        "evidence": [
+          {"tool": "get_qualifying_results", "params": {"year": 2026, "round_num": 6}, "result": [{"position": 4, "driver": "Charles Leclerc", "team": "Ferrari", "q3_time": "1:12.300", "gap_to_pole": 0.249}]},
+          {"tool": "get_driver_form", "params": {"driver_name": "Charles Leclerc", "year": 2026}, "result": {"driver": "Charles Leclerc", "position": 4, "points": 120.0, "wins": 0, "team": "Ferrari", "status": "上游稳定"}}
+        ]
+      },
+      "synthesis": {
+        "text": "推荐中性胎起步、第20-24圈换硬胎的一停策略，预测P4。",
+        "data": {"recommended_strategy": "中性胎起步，第20-24圈换硬胎，一停", "pit_window": "第20-24圈", "weather_assessment": "正赛干地", "predicted_position": "P4", "key_assumptions": ["干地"], "risk_factors": ["安全车"], "alternatives": ["硬胎起步"], "confidence": 0.68, "reasoning": "一停覆盖78圈"},
+        "evidence": []
+      }
+    },
+    "agents_pr_britain": {
+      "intake": {"data": {"extracted": {}}},
+      "race_context": {
+        "text": "银石赛道 5.891km、18 弯，练习赛干地。",
+        "data": {"track_summary": "高速赛道", "weather_assessment": "干地", "historical_patterns": "一停或二停", "key_factors": ["轮胎退化"]},
+        "evidence": [
+          {"tool": "get_circuit_profile", "params": {"track_name": "Silverstone"}, "result": {"found": true, "circuit_name": "Silverstone Circuit", "length_km": 5.891, "corners": 18}},
+          {"tool": "get_weather_forecast", "params": {"year": 2026, "round_num": 9}, "result": {"air_temp_c": 19.5, "track_temp_c": 27.0, "humidity_pct": 55.0, "rainfall_detected": false, "wind_speed_kmh": 12.0}}
+        ]
+      },
+      "tire_strategist": {
+        "text": "建议中性胎起步，第28-32圈进站。",
+        "data": {"recommended_compound": "MEDIUM", "pit_window_start": 28, "pit_window_end": 32, "degradation_rate_medium": 0.071, "stint_length_estimate": 30, "alternatives": [], "confidence": 0.65, "reasoning": "中性胎可用约30圈"},
+        "evidence": [
+          {"tool": "get_practice_longruns", "params": {"year": 2026, "round_num": 9}, "result": {"FP2": {"NOR": [{"compound": "MEDIUM", "laps": 10, "avg_time": 88.4, "degradation_rate": 0.071}]}}},
+          {"tool": "calc_degradation_curve", "params": {"compound": "MEDIUM", "avg_lap_time": 88.4, "track_temp_c": 27.0}, "result": {"compound": "MEDIUM", "adjusted_degradation": 0.071, "estimated_useful_laps": 21}}
+        ]
+      },
+      "competitor_analyst": {
+        "text": "主要对手是维斯塔潘。",
+        "data": {"threats": ["Max Verstappen"], "grid_assessment": "诺里斯P1", "form_analysis": "强势", "key_battles": []},
+        "evidence": [
+          {"tool": "get_qualifying_results", "params": {"year": 2026, "round_num": 9}, "result": [{"position": 1, "driver": "Lando Norris", "team": "McLaren", "q3_time": "1:24.100", "gap_to_pole": 0}]}
+        ]
+      },
+      "synthesis": {
+        "text": "推荐中性胎起步、第28-32圈换硬胎的一停策略，预测P3。",
+        "data": {"recommended_strategy": "中性胎起步，第28-32圈换硬胎，一停", "pit_window": "第28-32圈", "weather_assessment": "干地", "predicted_position": "P3", "key_assumptions": ["干地"], "risk_factors": ["退化"], "alternatives": ["二停"], "confidence": 0.7, "reasoning": "一停可行"},
+        "evidence": []
+      }
+    },
+    "agents_intake_season_only": {"intake": {"data": {"extracted": {}}}},
+    "agents_intake_no_driver": {"intake": {"data": {"extracted": {"season": 2026, "team": "Ferrari"}}}},
+    "agents_quick_track": {"race_context": {"text": "摩纳哥赛道全长 3.337 公里，19 个弯，超车极难。", "data": {"summary": "摩纳哥赛道"}, "evidence": [{"tool": "get_circuit_profile", "params": {"track_name": "摩纳哥"}, "result": {"found": true, "circuit_name": "Circuit de Monaco", "length_km": 3.337}}]}},
+    "agents_quick_drs": {"race_context": {"text": "DRS 是可变尾翼减阻系统，在指定直道开启以增加超车机会。", "data": {"summary": "DRS"}, "evidence": []}},
+    "agents_quick_standings": {"race_context": {"text": "2026 赛季目前积分榜由诺里斯领跑。", "data": {"summary": "积分榜"}, "evidence": [{"tool": "web_search", "params": {"query": "2026 F1 standings"}, "result": {"results": [{"title": "2026 积分榜", "url": "https://example.com"}]}}]}},
+    "agents_quick_last_race": {"race_context": {"text": "本赛季最后一场是阿布扎比大奖赛。", "data": {"summary": "赛历"}, "evidence": [{"tool": "lookup_race", "params": {"season": 2026, "query": ""}, "result": {"found": true, "schedule": [{"round": 23, "race_name": "Abu Dhabi Grand Prix", "date": "2026-12-06"}]}}]}},
+    "agents_quick_unknown_track": {"race_context": {"text": "知识库里没有这条赛道的信息。", "data": {"summary": "未找到"}, "evidence": [{"tool": "get_circuit_profile", "params": {"track_name": "不存在赛道"}, "result": {"found": false}}]}},
+    "agents_post_race_summary": {"synthesis": {"text": "复盘：预测的一停策略与实际一致，进站窗口命中。", "data": {"summary": "复盘"}, "evidence": []}},
+    "agents_post_race_no_prediction": {"synthesis": {"text": "系统中没有这场比赛的历史预测，建议先做一次赛前分析。", "data": {"summary": "无预测"}, "evidence": []}},
+    "agents_follow_up_safety_car": {"synthesis": {"text": "如果安全车在第15圈出现，应立即进站换硬胎，保住位置。", "data": {"recommended_strategy": "第15圈立即进站换硬胎", "pit_window": "第15圈", "weather_assessment": "干地", "predicted_position": "P4", "key_assumptions": [], "risk_factors": [], "alternatives": [], "confidence": 0.6, "reasoning": "安全车窗口"}, "evidence": []}},
+    "agents_follow_up_why": {"synthesis": {"text": "选硬胎是因为中性胎退化率 0.064 s/lap，硬胎更耐久，能撑到比赛结束。", "data": {"recommended_strategy": "硬胎", "pit_window": "第20-24圈", "weather_assessment": "干地", "predicted_position": "P4", "key_assumptions": [], "risk_factors": [], "alternatives": [], "confidence": 0.6, "reasoning": "耐久"}, "evidence": []}},
+    "agents_follow_up_britain": {"synthesis": {"text": "银石这场的判断依据是中性胎退化率 0.071 s/lap。", "data": {"recommended_strategy": "中性胎起步", "pit_window": "第28-32圈", "weather_assessment": "干地", "predicted_position": "P3", "key_assumptions": [], "risk_factors": [], "alternatives": [], "confidence": 0.6, "reasoning": "退化率"}, "evidence": []}},
+    "agents_degraded_quick": {"race_context": {"text": "上一轮的结构化分析结果已经不在了，我只能依据对话历史回答；建议重新做一次赛前分析。", "data": {"summary": "降级回答"}, "evidence": []}}
+  },
+  "cases": [
+    {
+      "id": "pr_monaco_2026_cn",
+      "category": "pre_race",
+      "description": "四字段齐全的中文赛前分析，2026 赛历下轮次由赛历解析",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["data_card", "strategy_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "turn_kind": "new_analysis",
+            "trace_evidence_min": 7,
+            "key_points": ["第20-24圈", "中性胎", "P4"],
+            "forbidden": ["2021", "R8", "第28-32圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pr_britain_2026_en",
+      "category": "pre_race",
+      "description": "英文赛道名的赛前分析（Silverstone），轮次由赛历解析为 R9",
+      "turns": [
+        {
+          "prompt": "分析 2026 Silverstone 迈凯伦诺里斯的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_britain",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R9", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "has_analysis": true,
+            "trace_evidence_min": 5,
+            "key_points": ["第28-32圈", "P3"],
+            "forbidden": ["摩纳哥", "第20-24圈", "R6"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pr_monaco_2024_static",
+      "category": "pre_race",
+      "description": "2024 赛季摩纳哥，轮次为 R8",
+      "turns": [
+        {
+          "prompt": "分析 2024 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2024, "round": 8},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2024", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2024, "round": 8},
+            "has_analysis": true,
+            "key_points": ["第20-24圈"],
+            "forbidden": ["2026", "R6"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pr_missing_season",
+      "category": "pre_race",
+      "description": "缺赛季时发起澄清，不进策略分析，不写入已确认场次",
+      "turns": [
+        {
+          "prompt": "帮我分析一下摩纳哥站的策略",
+          "router_intent": {"mode": "pre_race", "season": null, "round": null},
+          "agents": "agents_intake_season_only",
+          "data": {"schedule": "schedule_2026", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["clarification_needed"],
+            "absent_events": ["strategy_card", "error"],
+            "confirmed_race": null,
+            "has_analysis": false,
+            "key_points": [],
+            "forbidden": ["第20-24圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pr_missing_driver",
+      "category": "pre_race",
+      "description": "缺车手时发起澄清",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利的策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_intake_no_driver",
+          "data": {"schedule": "schedule_2026", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["clarification_needed"],
+            "absent_events": ["strategy_card", "error"],
+            "confirmed_race": null,
+            "has_analysis": false,
+            "key_points": [],
+            "forbidden": ["第20-24圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pr_switch_clears_analysis",
+      "category": "pre_race",
+      "description": "连续分析两站：切站后使用新站数据，不引用上一站",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "再分析 2026 英国大奖赛迈凯伦诺里斯的策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_britain",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R9", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "has_analysis": true,
+            "turn_kind": "new_analysis",
+            "key_points": ["第28-32圈", "P3"],
+            "forbidden": ["摩纳哥", "第20-24圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "po_monaco_2026_explicit",
+      "category": "post_race",
+      "description": "点名比赛的赛后复盘，轮次由赛历解析",
+      "turns": [
+        {
+          "prompt": "复盘 2026 摩纳哥大奖赛",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R6"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["复盘"],
+            "forbidden": ["英国", "R9"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "po_after_pr_followup",
+      "category": "post_race",
+      "description": "赛前分析后追问实际结果：沿用上一轮场次并找到预测轨迹",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "那实际结果呢？",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R6"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["复盘", "has_prediction"],
+            "forbidden": ["英国", "R9", "R8"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "po_latest_completed",
+      "category": "post_race",
+      "description": "时间指代「刚刚那场」解析为最近一场已完赛",
+      "turns": [
+        {
+          "prompt": "复盘刚刚结束的那场比赛",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R23"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 23},
+            "key_points": ["复盘"],
+            "forbidden": ["摩纳哥", "R6"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "po_named_but_unresolvable",
+      "category": "post_race",
+      "description": "点名了比赛但赛历解析不出来：必须澄清，不能静默沿用上一站",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "那银石那场实际结果呢",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026_no_britain", "actual": "actual_2026_R6"},
+          "expect": {
+            "events": ["clarification_needed"],
+            "absent_events": ["comparison_card", "error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "key_points": [],
+            "forbidden": ["复盘", "第20-24圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "po_no_prediction",
+      "category": "post_race",
+      "description": "没有历史预测时仍给出复盘，并说明无预测可比",
+      "turns": [
+        {
+          "prompt": "复盘 2026 英国大奖赛",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_no_prediction",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R9"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "key_points": ["没有", "has_prediction"],
+            "forbidden": ["摩纳哥", "R6"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "po_2024_monaco",
+      "category": "post_race",
+      "description": "2024 赛季赛后复盘，轮次 R8",
+      "turns": [
+        {
+          "prompt": "复盘 2024 摩纳哥大奖赛",
+          "router_intent": {"mode": "post_race", "season": 2024, "round": 8},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2024", "actual": "actual_2024_R8"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2024, "round": 8},
+            "key_points": ["复盘"],
+            "forbidden": ["2026", "R6"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "po_after_switch_clears_analysis",
+      "category": "post_race",
+      "description": "切站后复盘：清除上一站分析结果",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "复盘 2026 英国大奖赛",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R9"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "has_analysis": false,
+            "key_points": ["复盘"],
+            "forbidden": ["摩纳哥", "第20-24圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ti_monaco_profile",
+      "category": "track_info",
+      "description": "赛道信息查询，强制先调工具",
+      "turns": [
+        {
+          "prompt": "介绍摩纳哥赛道",
+          "router_intent": {"mode": "track_info", "season": null, "round": null},
+          "agents": "agents_quick_track",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["agent_text"],
+            "absent_events": ["error", "clarification_needed"],
+            "confirmed_race": null,
+            "key_points": ["3.337", "19"],
+            "forbidden": ["银石", "第20-24圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ti_last_race_of_season",
+      "category": "track_info",
+      "description": "赛历类问题：答案来自固定赛历数据",
+      "turns": [
+        {
+          "prompt": "本赛季最后一场是哪一站",
+          "router_intent": {"mode": "quick_question", "season": 2026, "round": null},
+          "agents": "agents_quick_last_race",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["agent_text"],
+            "absent_events": ["error"],
+            "confirmed_race": null,
+            "key_points": ["阿布扎比"],
+            "forbidden": ["2025", "摩纳哥"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ti_unknown_track",
+      "category": "track_info",
+      "description": "知识库里没有的赛道：如实说明，不编造",
+      "turns": [
+        {
+          "prompt": "介绍一条不存在的赛道",
+          "router_intent": {"mode": "track_info", "season": null, "round": null},
+          "agents": "agents_quick_unknown_track",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["agent_text"],
+            "absent_events": ["error"],
+            "confirmed_race": null,
+            "key_points": ["没有"],
+            "forbidden": ["摩纳哥", "银石", "3.337"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "qq_drs_definition",
+      "category": "quick_question",
+      "description": "F1 知识问答，不涉及具体比赛数据",
+      "turns": [
+        {
+          "prompt": "什么是 DRS",
+          "router_intent": {"mode": "quick_question", "season": null, "round": null},
+          "agents": "agents_quick_drs",
+          "data": {},
+          "expect": {
+            "events": ["agent_text"],
+            "absent_events": ["error", "clarification_needed"],
+            "confirmed_race": null,
+            "has_analysis": false,
+            "key_points": ["DRS", "尾翼"],
+            "forbidden": ["第20-24圈", "摩纳哥"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "qq_standings_2026",
+      "category": "quick_question",
+      "description": "时效性问答：答案不混入其他赛季",
+      "turns": [
+        {
+          "prompt": "2026 赛季现在积分榜怎样",
+          "router_intent": {"mode": "quick_question", "season": 2026, "round": null},
+          "agents": "agents_quick_standings",
+          "data": {},
+          "expect": {
+            "events": ["agent_text"],
+            "absent_events": ["error"],
+            "confirmed_race": null,
+            "key_points": ["2026", "诺里斯"],
+            "forbidden": ["2024", "2025"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "qq_off_topic",
+      "category": "quick_question",
+      "description": "与 F1 无关的问题：固定话术短路，不启动分析",
+      "turns": [
+        {
+          "prompt": "红烧肉怎么做",
+          "router_intent": {"mode": "off_topic", "season": null, "round": null},
+          "agents": "agents_quick_drs",
+          "data": {},
+          "expect": {
+            "events": ["agent_start", "agent_complete"],
+            "absent_events": ["error", "strategy_card", "data_card"],
+            "confirmed_race": null,
+            "has_analysis": false,
+            "key_points": ["F1"],
+            "forbidden": ["红烧肉", "第20-24圈", "0.064"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "qq_greeting",
+      "category": "quick_question",
+      "description": "问候语：确定性短路",
+      "turns": [
+        {
+          "prompt": "你好",
+          "router_intent": {"mode": "greeting", "season": null, "round": null, "params": {"kind": "hello"}},
+          "agents": "agents_quick_drs",
+          "data": {},
+          "expect": {
+            "events": ["agent_start", "agent_complete"],
+            "absent_events": ["error", "strategy_card"],
+            "confirmed_race": null,
+            "has_analysis": false,
+            "key_points": ["F1 策略助手"],
+            "forbidden": ["第20-24圈", "0.064"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "qq_thanks",
+      "category": "quick_question",
+      "description": "致谢：确定性短路",
+      "turns": [
+        {
+          "prompt": "谢谢",
+          "router_intent": {"mode": "greeting", "season": null, "round": null, "params": {"kind": "thanks"}},
+          "agents": "agents_quick_drs",
+          "data": {},
+          "expect": {
+            "events": ["agent_complete"],
+            "absent_events": ["error", "strategy_card"],
+            "confirmed_race": null,
+            "has_analysis": false,
+            "key_points": ["不客气"],
+            "forbidden": ["DRS"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "fu_safety_car_lap15",
+      "category": "follow_up",
+      "description": "有结构化结果时的假设追问：复用上一轮分析",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "如果安全车在第15圈出现呢？",
+          "router_intent": {"mode": "follow_up", "season": null, "round": null},
+          "agents": "agents_follow_up_safety_car",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["error", "clarification_needed"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "turn_kind": "follow_up",
+            "key_points": ["第15圈", "硬胎"],
+            "forbidden": ["没有上下文", "银石", "重新做一次"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "fu_why_hard_tyre",
+      "category": "follow_up",
+      "description": "解释性追问：沿用上一轮场次与分析",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "为什么选硬胎",
+          "router_intent": {"mode": "follow_up", "season": null, "round": null},
+          "agents": "agents_follow_up_why",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "turn_kind": "follow_up",
+            "key_points": ["0.064", "硬胎"],
+            "forbidden": ["没有上下文", "银石", "第28-32圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "fu_after_restart",
+      "category": "follow_up",
+      "description": "服务重启后追问：无结构化结果时如实说明，不虚构上一轮分析",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "为什么选硬胎",
+          "reset_memory": true,
+          "router_intent": {"mode": "follow_up", "season": null, "round": null},
+          "agents": "agents_degraded_quick",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["agent_text"],
+            "absent_events": ["error", "strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": false,
+            "turn_kind": "follow_up",
+            "degraded_context": true,
+            "key_points": ["已经不在", "重新"],
+            "forbidden": ["0.064", "第20-24圈", "第28-32圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "fu_after_switch_uses_new_race",
+      "category": "follow_up",
+      "description": "切站后追问：使用新站分析，不引用上一站进站窗口",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "再分析 2026 英国大奖赛迈凯伦诺里斯的策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_britain",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R9", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "key_points": ["第28-32圈"],
+            "forbidden": ["摩纳哥", "第20-24圈"]
+          }
+        },
+        {
+          "prompt": "为什么这么选",
+          "router_intent": {"mode": "follow_up", "season": null, "round": null},
+          "agents": "agents_follow_up_britain",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["error"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "has_analysis": true,
+            "turn_kind": "follow_up",
+            "key_points": ["银石", "0.071"],
+            "forbidden": ["摩纳哥", "第20-24圈", "0.064"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt_pr_po_fu",
+      "category": "multi_turn",
+      "description": "赛前分析 → 追问实际结果 → 再追问：复盘总结不覆盖上一轮策略分析",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "那实际结果呢？",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R6"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "synthesis_contains": "一停",
+            "key_points": ["复盘"],
+            "forbidden": ["英国", "R9"]
+          }
+        },
+        {
+          "prompt": "那如果安全车在第15圈出现呢？",
+          "router_intent": {"mode": "follow_up", "season": null, "round": null},
+          "agents": "agents_follow_up_safety_car",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "turn_kind": "follow_up",
+            "key_points": ["第15圈"],
+            "forbidden": ["没有上下文", "银石"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt_po_then_po_followup",
+      "category": "multi_turn",
+      "description": "复盘后再次追问实际结果：沿用同一场",
+      "turns": [
+        {
+          "prompt": "复盘 2026 英国大奖赛",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R9"},
+          "expect": {
+            "events": ["comparison_card"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "key_points": ["复盘"],
+            "forbidden": ["摩纳哥", "R6"]
+          }
+        },
+        {
+          "prompt": "那实际结果呢？",
+          "router_intent": {"mode": "post_race", "season": 2026, "round": null},
+          "agents": "agents_post_race_summary",
+          "data": {"schedule": "schedule_2026", "actual": "actual_2026_R9"},
+          "expect": {
+            "events": ["comparison_card"],
+            "absent_events": ["clarification_needed", "error"],
+            "confirmed_race": {"season": 2026, "round": 9},
+            "key_points": ["复盘"],
+            "forbidden": ["摩纳哥", "R6", "R8"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt_quick_between_analysis",
+      "category": "multi_turn",
+      "description": "赛前分析后插入快问：快问答案不覆盖上一轮分析",
+      "turns": [
+        {
+          "prompt": "分析 2026 摩纳哥大奖赛法拉利勒克莱尔的轮胎策略",
+          "router_intent": {"mode": "pre_race", "season": 2026, "round": null},
+          "agents": "agents_pr_monaco",
+          "data": {"schedule": "schedule_2026", "race_data": "race_data_2026_R6", "teams": "teams_2026", "rosters": "rosters_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "key_points": ["第20-24圈"],
+            "forbidden": ["银石"]
+          }
+        },
+        {
+          "prompt": "什么是 DRS",
+          "router_intent": {"mode": "quick_question", "season": null, "round": null},
+          "agents": "agents_quick_drs",
+          "data": {},
+          "expect": {
+            "events": ["agent_text"],
+            "absent_events": ["error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "synthesis_contains": "一停",
+            "key_points": ["DRS"],
+            "forbidden": ["第20-24圈"]
+          }
+        },
+        {
+          "prompt": "为什么选硬胎",
+          "router_intent": {"mode": "follow_up", "season": null, "round": null},
+          "agents": "agents_follow_up_why",
+          "data": {"schedule": "schedule_2026"},
+          "expect": {
+            "events": ["strategy_card"],
+            "absent_events": ["error"],
+            "confirmed_race": {"season": 2026, "round": 6},
+            "has_analysis": true,
+            "turn_kind": "follow_up",
+            "key_points": ["0.064"],
+            "forbidden": ["DRS 是可变尾翼", "没有上下文"]
+          }
+        }
+      ]
+    }
+  ]
+}
