@@ -122,7 +122,7 @@ def test_handle_prompt_keeps_previous_context():
     m = memory_with_race(2026, 8, "Monaco Grand Prix")
     seen: dict = {}
 
-    async def fake_route(prompt, history=None):
+    async def fake_route(prompt, history=None, **kwargs):
         return Intent(mode="post_race", season=2026, round=None)
 
     async def fake_post_race(intent, prompt, event_queue, memory):
@@ -241,7 +241,7 @@ def test_handle_prompt_restart_recovery():
     m = MemoryManager()  # 模拟重启后的空工作记忆
     seen: dict = {}
 
-    async def fake_route(prompt, history=None):
+    async def fake_route(prompt, history=None, **kwargs):
         return Intent(mode="post_race", season=2026, round=None)
 
     async def fake_resolve(season, prompt):
@@ -272,7 +272,7 @@ def test_follow_up_without_analysis_is_degraded():
     m = MemoryManager()
     seen: dict = {}
 
-    async def fake_route(prompt, history=None):
+    async def fake_route(prompt, history=None, **kwargs):
         return Intent(mode="follow_up", season=None, round=None)
 
     async def fake_quick(prompt, event_queue, memory, force_tool=False, history=None, degraded_context=False):

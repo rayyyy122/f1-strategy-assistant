@@ -202,7 +202,13 @@ async def handle_prompt(
                 prev_race["season"], prev_race["round"], prev_race.get("race_name")
             )
 
-    intent = await route_intent(prompt, history)
+    # 有分析上下文 = 工作记忆里还留着分析结果，或已确认场次（含从历史恢复的）。
+    # 路由器据此把「为什么选硬胎」这类追问稳定判成 follow_up，不受中间夹了普通问答影响。
+    intent = await route_intent(
+        prompt,
+        history,
+        has_analysis_context=prev_race is not None or memory.has_analysis(),
+    )
     intent = _inherit_race_context(intent, prompt, prev_race)
     logger.info(f"Router → mode={intent.mode}, season={intent.season}, round={intent.round}")
 

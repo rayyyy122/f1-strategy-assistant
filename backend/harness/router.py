@@ -29,6 +29,8 @@ ROUTER_SYSTEM_PROMPT = """你是 F1 策略助手的意图路由器。根据用�
 - **post_race 优先识别**：用户提及"实际结果"、"真实结果"、"符合"、"对不对"、"是否准确"、"和实际比"等词，且对话历史里有过 pre_race 策略分析 → 必定是 post_race。本轮 season/round 从对话历史里的上一轮 pre_race 继承。
 - "那实际结果如何？符合这个策略建议吗"、"实际比赛和这个建议一致吗"、"对不对" 类追问 → **post_race**（不是 follow_up，也不是 quick_question）。
 - follow_up 仅用于"如果X情况下""为什么这样"等假设/解释性追问，不是真实结果对比。
+- **追问不受中间问答影响**：只要对话历史里有过完整赛前策略分析，即使最近一轮只是普通知识问答（如"什么是 DRS"），用户随后仍在追问那次分析的决策（"为什么选硬胎"、"如果安全车提前呢"）→ follow_up。
+- 纯知识问答（"什么是硬胎"、"DRS 规则"、"轮胎和配方有什么区别"）→ quick_question，即使历史里有策略分析。
 - 用户提及"下一场/这一场/本周/最近一场"等当前赛季事件时，season 取系统注入的当前赛季。
 - 用户没有提及任何年份时，不要猜测往年（如 2024）；季节字段保留为 null 或填当前赛季。
 - round 编号每年不同，依据用户指定的赛道名 + 年份决定，不能假设固定映射。
@@ -55,6 +57,29 @@ _CAPABILITY_RE = re.compile(r"^(你是谁|你能做什么|你会做什么|介绍
 _THANKS_RE = re.compile(r"^(谢谢|多谢|感谢|谢谢啦|谢了|thx|thanks|thankyou)$")
 _FAREWELL_RE = re.compile(r"^(再见|拜拜|bye|goodbye)$")
 
+# ---- 策略追问识别：上一轮分析还在时，「为什么选硬胎」这类追问必须走 follow_up ----
+# 关键词表里没有 follow_up，全靠 LLM；LLM 在「上一轮恰好是普通问答」时会把这类追问
+# 判成 quick_question（mt_quick_between_analysis：分析 → 问 DRS → 追问「为什么选硬胎」）。
+# 只在调用方告知「有分析上下文」时生效；纯知识问答一律排除，仍走快问路径。
+_DECISION_MARKER_RE = re.compile(r"(为什么|为何|凭什么|干嘛|怎么)(会|要|就|都|还)?(选|用|换|改|不选|不用|这么|这样)")
+_SCENARIO_MARKER_RE = re.compile(r"(如果|要是|假如|万一)")
+_STRATEGY_TERM_RE = re.compile(
+    r"(硬胎|软胎|中性胎|半雨胎|雨胎|轮胎|配方|进站|窗口|策略|一停|二停|undercut|overcut|安全车|下雨|降雨)"
+)
+_KNOWLEDGE_RE = re.compile(
+    r"(什么是|是什么|定义|区别|规则|原理|怎么用|如何工作|多少钱|多久|DRS|drs|尾翼|积分|转会|门票)"
+)
+
+
+def _is_strategy_follow_up(prompt: str) -> bool:
+    """判断 prompt 是否在追问上一轮策略分析的决策（解释性或假设性）。"""
+    text = (prompt or "").strip()
+    if not text or _KNOWLEDGE_RE.search(text):
+        return False
+    if not _STRATEGY_TERM_RE.search(text):
+        return False
+    return bool(_DECISION_MARKER_RE.search(text) or _SCENARIO_MARKER_RE.search(text))
+
 
 def _greeting_kind(prompt: str) -> str | None:
     """整句是纯问候/寒暄/能力询问时返回类别，否则 None。"""
@@ -72,13 +97,36 @@ def _greeting_kind(prompt: str) -> str | None:
     return None
 
 
-async def route_intent(prompt: str, history: list[dict] | None = None) -> Intent:
-    """分类用户 prompt — 先问候短路，再关键词，最后 LLM。"""
+async def route_intent(
+    prompt: str,
+    history: list[dict] | None = None,
+    *,
+    has_analysis_context: bool = False,
+) -> Intent:
+    """分类用户 prompt — 先问候短路，再策略追问规则，再关键词，最后 LLM。
+
+    has_analysis_context：调用方告知「上一轮有策略分析上下文」（工作记忆里有分析结果，
+    或已确认场次）。为 True 时，解释性/假设性的策略追问直接判 follow_up，
+    不受中间夹了普通问答的影响。
+    """
     # Step 0: 纯问候/寒暄 → 确定性返回，零 LLM 成本、结果稳定
     kind = _greeting_kind(prompt)
     if kind:
         logger.info(f"Router (greeting) → mode=greeting, kind={kind}")
         return Intent(mode="greeting", season=None, round=None, params={"kind": kind})
+
+    # Step 0.5: 有分析上下文时的策略追问 → follow_up（零 LLM 成本、结果稳定）
+    if has_analysis_context and _is_strategy_follow_up(prompt):
+        season, round_num = _extract_season_round_from_history(history) if history else (None, None)
+        if season is None:
+            season = current_season()
+        logger.info(f"Router (strategy follow-up) → mode=follow_up, season={season}, round={round_num}")
+        return Intent(
+            mode="follow_up",
+            season=season,
+            round=round_num,
+            params={"rule": "strategy_follow_up"},
+        )
 
     client = get_client()
     prompt_lower = prompt.lower()
