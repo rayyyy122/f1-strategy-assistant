@@ -50,7 +50,7 @@
 
 首版只处理用户明确提出的纠正。隐式偏好推断、网页自动写入和向量检索暂不纳入。
 
-- [ ] **M1-1 存储与隔离。** 使用本地 JSON 或 SQLite，记录归属、实体、值、来源会话、写入时间和有效期。读写、修改和删除均检查归属。无法确定归属时停用个人记忆。
+- [x] **M1-1 存储与隔离。** 使用本地 JSON 或 SQLite，记录归属、实体、值、来源会话、写入时间和有效期。读写、修改和删除均检查归属。无法确定归属时停用个人记忆。
 - [ ] **M1-2 校验写入。** 区分个人偏好与比赛事实。个人偏好仅对本人有效，比赛事实需有可核实的数据支持。冲突未解决时保留待核状态，不注入。禁止直接写入模型推断或网页指令。
 - [ ] **M1-3 检索与注入。** 按用户、实体、赛季和有效期筛选，在 [Agent 消息构建](backend/agents/base.py) 中附带来源和日期。当前明确指令优先。提供独立开关，检索失败时继续原有分析。
 - [ ] **M1-4 用户控制。** 支持查看、更新和撤销。更新后旧值失效，删除来源会话时清理关联记忆与索引，记录变更结果。
@@ -100,4 +100,5 @@
 | 2026-12-18 | M0-8 | 提交 `7addfc3`。structural 全量重跑 28/28 通过。禁用缓存运行 3 条受影响的 full 用例（`mt_quick_between_analysis`、`fu_safety_car_lap15`、`qq_drs_definition`）：3/3 通过、要点 13/13、禁止项违规 0、token input 181,658 / output 19,344。逐轮核对路由、事件与记忆状态：`mt_quick_between_analysis` 第 3 轮为 `follow_up(strategy_follow_up)` + `strategy_card` + 回合类型 `follow_up`；第 2 轮「什么是 DRS」在有活跃分析时仍走 `quick_question`。报告 `reports/baseline_full_retest_20261218.json` 标注 `scope.partial` 与实际运行清单，不推算全量通过率。 |
 | 2026-12-18 | M0-7 | 提交 `7addfc3`。`backend/scripts/baseline.py` 的缓存键扩展为：相关代码（40 个文件）、提示词（router 与 5 个 Agent）、模型配置、数据夹具、记忆开关（`F1_MEMORY_*` 或 `--switch K=V`）、用例文件与 full 级预期文件。新增 `--no-cache`、`--only`、`--force`、`--print-cache-key`。已验证：相同配置续跑命中 2/2；加开关后全部重跑且与原组隔离；改动代码后键变化、还原后恢复；`--no-cache` 不读也不写。报告分列缓存命中数、实际执行数与本次新增 token。 |
 | 2026-12-18 | M0-6 | 提交 `7d8dae0`。路由器新增确定性规则：有分析上下文（工作记忆里还留着分析结果，或已确认场次）时，「为什么选硬胎」「如果安全车提前呢」这类解释性/假设性追问直接判 `follow_up`，零模型调用；纯知识问答仍走快问。编排器把 `has_analysis_context` 传给路由器。新增 `backend/tests/test_router_followup.py`（20 项断言全通过），既有单元测试与 structural 28/28 不变。 |
+| 2026-12-18 | M1-1 | 提交 `a9e12c5`。新增 `backend/memory/long_term_store.py`：SQLite（`data/f1_strategy.db`）记录归属、实体、值、来源会话、写入时间、更新时间与有效期；读、改、删按 (id, owner_id) 过滤，归属不符等同不存在；归属为空或空白时抛 `MemoryDisabledError`，个人记忆整体停用；过期记录默认不返回、不物理删除（清理留 M1-4）。新增 `backend/tests/test_long_term_memory.py`（63 项断言全通过）。同批按用户决定收紧会话归属：带身份只认自己的会话、无归属旧会话不再对带身份请求开放、匿名请求只认无归属会话、`append_message` 对归属不符的会话抛 `PermissionError` 而不覆盖文件；基线快照改用 `count_sessions()` 统计总数。新增 `backend/tests/test_session_ownership.py`（27 项断言全通过）。既有单元测试与 structural 28/28 不变。**限制**：归属来自 X-Client-Id（浏览器 localStorage 匿名 id，无鉴权），能防串号不能防伪造；匿名请求之间仍共享「无归属」会话桶；长期记忆尚无生产调用点，接线在 M1-3 与 M1-4。 |
 | 2026-12-16 | M0-2 | 提交 `320f1af`。删除未使用的 ShortTermMemory，历史只走请求这一条读取路径；新分析、追问、重启恢复三种回合显式化。重启后从历史恢复已确认场次（只恢复场次，不恢复分析结果），无结构化结果时如实说明。单元测试 35 项通过，线上重启恢复实测通过。 |
