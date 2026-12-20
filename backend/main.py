@@ -184,12 +184,20 @@ async def get_feedback_stats(_: None = Depends(require_api_key)):
 
 
 @app.get("/api/traces")
-async def list_traces(season: int | None = None, _: None = Depends(require_api_key)):
-    """列出已保存的预测轨迹和准确率统计。"""
-    from .memory.trace_store import list_traces as _list, compute_accuracy
+async def list_traces(
+    season: int | None = None,
+    _: None = Depends(require_api_key),
+    client_id: str | None = Depends(get_client_id),
+):
+    """列出当前用户自己的预测轨迹和准确率统计（按归属隔离）。"""
+    from .memory.trace_store import compute_accuracy, list_traces_for_owner
+
+    if not (client_id or "").strip():
+        # 归属不明：不返回任何人的轨迹
+        return {"traces": [], "accuracy": {"total": 0}}
     return {
-        "traces": _list(season),
-        "accuracy": compute_accuracy(season),
+        "traces": list_traces_for_owner(client_id, season),
+        "accuracy": compute_accuracy(season, owner_id=client_id),
     }
 
 

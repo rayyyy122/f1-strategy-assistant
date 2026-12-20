@@ -433,7 +433,8 @@ def run_case(
                 events: list[dict] = []
 
                 async def _run(prompt=turn["prompt"], hist=list(history), mem=memory):
-                    async for ev in orch.handle_prompt(prompt, hist, mem):
+                    # 用例模拟同一位用户：轨迹带固定归属，赛后复盘才能找到本用例上一轮存的预测
+                    async for ev in orch.handle_prompt(prompt, hist, mem, owner_id="eval"):
                         events.append(ev)
 
                 asyncio.run(_run())

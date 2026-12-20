@@ -125,7 +125,7 @@ def test_handle_prompt_keeps_previous_context():
     async def fake_route(prompt, history=None, **kwargs):
         return Intent(mode="post_race", season=2026, round=None)
 
-    async def fake_post_race(intent, prompt, event_queue, memory, memory_lookup=None):
+    async def fake_post_race(intent, prompt, event_queue, memory, memory_lookup=None, owner_id=None):
         seen["season"] = intent.season
         seen["round"] = intent.round
         seen["working_intent"] = dict(memory.working.intent or {})
@@ -247,7 +247,7 @@ def test_handle_prompt_restart_recovery():
     async def fake_resolve(season, prompt):
         return {"round": 6, "race_name": "Monaco Grand Prix"}
 
-    async def fake_post_race(intent, prompt, event_queue, memory, memory_lookup=None):
+    async def fake_post_race(intent, prompt, event_queue, memory, memory_lookup=None, owner_id=None):
         seen["round"] = intent.round
         yield {"type": "comparison_card", "comparison": {}}
 

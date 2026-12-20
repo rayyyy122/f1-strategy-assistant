@@ -123,7 +123,8 @@ async def backfill_new(trace_id: str) -> tuple[bool, float | None, str]:
         actual,
         target_driver=(trace.get("state") or {}).get("driver", ""),
     )
-    backfill_outcome(trace_id, actual, reward)
+    if not backfill_outcome(trace_id, actual, reward, None):
+        return False, None, "个人轨迹，按归属隔离跳过"
     return True, reward, ""
 
 

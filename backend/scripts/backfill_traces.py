@@ -55,8 +55,9 @@ async def backfill_single_trace(trace_id: str, dry_run: bool = False, force: boo
     if dry_run:
         return (True, f"[DRY RUN] {message}")
 
-    # 回填
-    backfill_outcome(trace_id, actual, reward)
+    # 回填：只回填无归属的评测/旧轨迹；个人轨迹按归属隔离，脚本不碰
+    if not backfill_outcome(trace_id, actual, reward, None):
+        return (False, "个人轨迹，按归属隔离跳过")
     return (True, message)
 
 

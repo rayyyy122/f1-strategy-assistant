@@ -230,14 +230,15 @@ async def handle_prompt(
             # pre_race 之前先过 intake gate：缺字段就反问、不进策略分析
             async for event in _drain_with(
                 _run_intake_then_pre_race(intent, prompt, history, event_queue, memory,
-                                            memory_lookup=memory_lookup),
+                                            memory_lookup=memory_lookup, owner_id=owner_id),
                 event_queue,
             ):
                 yield event
 
         elif intent.mode == "post_race":
             async for event in _drain_with(
-                _run_post_race(intent, prompt, event_queue, memory, memory_lookup=memory_lookup),
+                _run_post_race(intent, prompt, event_queue, memory,
+                                memory_lookup=memory_lookup, owner_id=owner_id),
                 event_queue,
             ):
                 yield event
@@ -610,6 +611,7 @@ async def _run_intake_then_pre_race(
     memory: MemoryManager,
     *,
     memory_lookup=None,
+    owner_id: str | None = None,
 ) -> AsyncGenerator[dict, None]:
     """先跑 intake agent 校验必填字段，齐了才进 _run_pre_race；缺了就反问。"""
     yield {"type": "agent_start", "agent": "intake"}
@@ -676,7 +678,8 @@ async def _run_intake_then_pre_race(
     )
 
     # 继续完整 pre_race 流程
-    async for event in _run_pre_race(intent, prompt, event_queue, memory, memory_lookup=memory_lookup):
+    async for event in _run_pre_race(intent, prompt, event_queue, memory,
+                                    memory_lookup=memory_lookup, owner_id=owner_id):
         yield event
 
 
@@ -687,6 +690,7 @@ async def _run_pre_race(
     memory: MemoryManager,
     *,
     memory_lookup=None,
+    owner_id: str | None = None,
 ) -> AsyncGenerator[dict, None]:
     """赛前策略分析——完整 4 Agent 流程。"""
     season = intent.season
@@ -825,6 +829,7 @@ async def _run_pre_race(
         agent_outputs=agent_outputs,
         final_prediction=synth_output.data,
         evidence=collect_evidence(rc_output, tire_output, comp_output, synth_output),
+        owner_id=owner_id,
     )
     logger.info(f"轨迹已保存: {trace_id}")
 
@@ -870,7 +875,8 @@ async def _latest_completed_race(season: int) -> dict | None:
     return max(completed, key=lambda r: r["date"])
 
 
-async def _run_post_race(intent, prompt, event_queue, memory, *, memory_lookup=None):
+async def _run_post_race(intent, prompt, event_queue, memory, *, memory_lookup=None,
+                       owner_id: str | None = None):
     """赛后复盘——加载实际结果，对比预测。"""
     from .time_context import current_season
 
@@ -952,20 +958,20 @@ async def _run_post_race(intent, prompt, event_queue, memory, *, memory_lookup=N
     logger.info(f"成功加载 {season} R{round_num} 比赛结果: {len(results)} 位车手")
     yield {"type": "progress", "step": "done", "message": f"已加载 {len(results)} 位车手的成绩"}
 
-    # 查找已有的预测轨迹
-    from ..memory.trace_store import list_traces, load_trace
-    traces = list_traces(season)
+    # 查找本人的预测轨迹（按归属隔离；无归属的评测轨迹与旧轨迹不算个人预测）
+    from ..memory.trace_store import list_traces_for_owner, load_trace_for_owner
+    traces = list_traces_for_owner(owner_id, season)
     matching = [t for t in traces if t.get("round") == round_num]
 
-    if matching:
-        trace = load_trace(matching[0]["trace_id"])
-        prediction = trace.get("final_prediction", {}) if trace else {}
-        trace_id = matching[0]["trace_id"]
-        logger.info(f"找到历史预测: {trace_id}")
+    trace = load_trace_for_owner(matching[0]["trace_id"], owner_id) if matching else None
+    if trace:
+        prediction = trace.get("final_prediction", {}) or {}
+        trace_id = trace.get("trace_id") or matching[0]["trace_id"]
+        logger.info(f"找到本人的历史预测: {trace_id}")
     else:
         prediction = {}
         trace_id = None
-        logger.info(f"未找到 {season} R{round_num} 的历史预测")
+        logger.info(f"未找到 {season} R{round_num} 的本人历史预测")
 
     # 构建对比数据
     comparison = {
@@ -981,9 +987,13 @@ async def _run_post_race(intent, prompt, event_queue, memory, *, memory_lookup=N
         target_driver = (trace.get("state") or {}).get("driver", "") if trace else ""
         reward = _compute_reward(prediction, actual, target_driver=target_driver)
         from ..memory.trace_store import backfill_outcome
-        backfill_outcome(trace_id, actual, reward)
-        comparison["reward"] = reward
-        comparison["trace_id"] = trace_id
+        # 回填同样校验归属：只写本人的轨迹
+        written = backfill_outcome(trace_id, actual, reward, owner_id)
+        if written:
+            comparison["reward"] = reward
+            comparison["trace_id"] = trace_id
+        else:
+            logger.warning(f"轨迹 {trace_id} 归属不符，未回填")
 
     yield {"type": "comparison_card", "comparison": comparison}
 
