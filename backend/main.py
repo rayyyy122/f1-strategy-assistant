@@ -91,6 +91,15 @@ class FeedbackRequest(BaseModel):
     feedback_type: str  # "like" | "dislike" | None
 
 
+class UpdateMemoryRequest(BaseModel):
+    value: str
+    scope: dict | None = None
+    expires_at: str | None = None
+    evidence: dict | None = None
+    evidence_check: dict | None = None
+    utterance: str | None = None
+
+
 # ---- 端点 ----
 
 @app.get("/api/health")
@@ -140,11 +149,61 @@ async def delete_session(
     _: None = Depends(require_api_key),
     client_id: str | None = Depends(get_client_id),
 ):
-    """删除会话。仅会话所有者可删除。"""
+    """删除会话。仅会话所有者可删除；来源为该会话的长期记忆一并清理。"""
     if session_store.delete_session(session_id, owner_id=client_id):
         memory_cache.pop(session_id, None)
-        return {"deleted": True, "id": session_id}
+        from .memory import user_control
+
+        cleanup = user_control.cleanup_session(client_id, session_id)
+        return {"deleted": True, "id": session_id, "memories_cleaned": len(cleanup.affected)}
     raise HTTPException(status_code=404, detail="Session not found")
+
+
+@app.get("/api/memories")
+async def list_memories(
+    _: None = Depends(require_api_key),
+    client_id: str | None = Depends(get_client_id),
+):
+    """查看当前用户的长期记忆（含待核、已替代、已撤销），供用户管理。"""
+    from .memory import user_control
+
+    return {"memories": user_control.list_for_user(client_id)}
+
+
+@app.patch("/api/memories/{memory_id}")
+async def update_memory(
+    memory_id: str,
+    request: UpdateMemoryRequest,
+    _: None = Depends(require_api_key),
+    client_id: str | None = Depends(get_client_id),
+):
+    """更新一条记忆：新值生效、旧值失效。"""
+    from .memory import user_control
+
+    result = user_control.update(
+        client_id, memory_id, request.value,
+        scope=request.scope, expires_at=request.expires_at,
+        evidence=request.evidence, evidence_check=request.evidence_check,
+        utterance=request.utterance,
+    )
+    if not result.ok:
+        raise HTTPException(status_code=404 if result.not_found else 400, detail=result.reason)
+    return result.to_dict()
+
+
+@app.delete("/api/memories/{memory_id}")
+async def revoke_memory(
+    memory_id: str,
+    _: None = Depends(require_api_key),
+    client_id: str | None = Depends(get_client_id),
+):
+    """撤销一条记忆：之后不再注入。"""
+    from .memory import user_control
+
+    result = user_control.revoke(client_id, memory_id)
+    if not result.ok:
+        raise HTTPException(status_code=404 if result.not_found else 400, detail=result.reason)
+    return result.to_dict()
 
 
 @app.patch("/api/sessions/{session_id}")

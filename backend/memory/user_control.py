@@ -1,0 +1,163 @@
+"""长期记忆的用户控制（Phase 1 / M1-4）：查看、更新、撤销，以及删除来源会话时清理。
+
+三条硬规则：
+- 所有操作都按归属过滤；别人的记忆一律当作不存在，不泄露存在性；
+- 开关关闭时不读也不写；
+- 每次变更都返回结构化结果（做了什么、影响哪些记录、原因），并写日志。
+
+「更新」复用写入校验：偏好按用户明确永久修改处理（新值生效、旧值失效）；
+事实仍需可核验的证据，核验失败则拒绝新值并保留旧值。
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+
+from ..config import long_term_memory_enabled
+from . import long_term_store as store
+from . import write_guard as guard
+from .long_term_store import MemoryDisabledError
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ControlResult:
+    """一次变更操作的结果。"""
+
+    ok: bool
+    action: str                      # view / update / revoke / cleanup
+    reason: str = ""
+    memory_id: str | None = None
+    affected: list[str] = field(default_factory=list)   # 受影响的记录 id
+    record: dict | None = None
+    not_found: bool = False          # 记录不存在或不属于该用户
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _disabled(action: str, memory_id: str | None = None) -> ControlResult:
+    return ControlResult(False, action, "长期记忆开关已关闭（不读也不写）", memory_id=memory_id)
+
+
+def list_for_user(owner_id: str | None, *, now: datetime | None = None) -> list[dict]:
+    """查看：列出本人的全部记忆（含待核、已替代、已撤销、已过期），供用户管理。"""
+    if not long_term_memory_enabled():
+        return []
+    try:
+        return store.list_memories(owner_id, include_expired=True, now=now)
+    except MemoryDisabledError:
+        return []  # 归属不明：个人记忆停用
+
+
+def update(
+    owner_id: str | None,
+    memory_id: str,
+    value: str,
+    *,
+    scope: dict | None = None,
+    expires_at: str | None = None,
+    evidence: dict | None = None,
+    evidence_check: dict | None = None,
+    utterance: str | None = None,
+    now: datetime | None = None,
+) -> ControlResult:
+    """更新：用户明确永久修改一条记忆，新值生效、旧值失效。
+
+    走写入校验，所以事实仍需证据；核验失败时拒绝新值并保留旧值。
+    """
+    if not long_term_memory_enabled():
+        return _disabled("update", memory_id)
+
+    try:
+        target = store.get_memory(memory_id, owner_id, include_expired=True, now=now)
+    except MemoryDisabledError:
+        return ControlResult(False, "update", "未找到这条记忆", memory_id=memory_id, not_found=True)
+    if target is None:
+        return ControlResult(False, "update", "未找到这条记忆", memory_id=memory_id, not_found=True)
+    if target["status"] == store.STATUS_REVOKED:
+        return ControlResult(False, "update", "已撤销的记忆不能更新，请重新写入", memory_id=memory_id)
+    if target["status"] == store.STATUS_SUPERSEDED:
+        return ControlResult(False, "update", "这条记忆已被替代，请更新当前生效的那条",
+                             memory_id=memory_id)
+
+    decision = guard.submit_correction(
+        owner_id,
+        target["entity"],
+        target["attribute"],
+        value,
+        utterance or f"用户更新：{target['entity']} 的 {target['attribute']} 改为 {value}",
+        source=store.SOURCE_USER_EXPLICIT,
+        kind=target["kind"],
+        scope=scope if scope is not None else (target.get("scope") or {}),
+        update_intent=guard.UPDATE_INTENT_PERMANENT,
+        evidence=evidence,
+        evidence_check=evidence_check,
+        source_session_id=target.get("source_session_id"),
+        expires_at=expires_at if expires_at is not None else target.get("expires_at"),
+        now=now,
+    )
+    if decision.rejected:
+        return ControlResult(False, "update", decision.reason, memory_id=memory_id)
+
+    new_id = decision.record["id"] if decision.record else None
+    if new_id == memory_id:
+        result = ControlResult(True, "update", "值未变化，无需更新", memory_id=memory_id,
+                               affected=[memory_id], record=decision.record)
+    else:
+        affected = [new_id] if new_id else []
+        affected += list(decision.superseded)
+        result = ControlResult(True, "update", "新值已生效，旧值失效", memory_id=new_id,
+                               affected=affected, record=decision.record)
+    logger.info(f"长期记忆更新 owner={owner_id} {memory_id} -> {result.affected}：{result.reason}")
+    return result
+
+
+def revoke(owner_id: str | None, memory_id: str, *, now: datetime | None = None) -> ControlResult:
+    """撤销：标记为已撤销，之后不再注入；长期记录保留以便查看。"""
+    if not long_term_memory_enabled():
+        return _disabled("revoke", memory_id)
+
+    try:
+        target = store.get_memory(memory_id, owner_id, include_expired=True, now=now)
+    except MemoryDisabledError:
+        return ControlResult(False, "revoke", "未找到这条记忆", memory_id=memory_id, not_found=True)
+    if target is None:
+        return ControlResult(False, "revoke", "未找到这条记忆", memory_id=memory_id, not_found=True)
+    if target["status"] == store.STATUS_REVOKED:
+        return ControlResult(True, "revoke", "已经是撤销状态", memory_id=memory_id,
+                             affected=[], record=target)
+
+    updated = store.update_memory(
+        memory_id, owner_id, status=store.STATUS_REVOKED, conflict_with=[], now=now,
+    )
+    result = ControlResult(True, "revoke", "已撤销，不再注入", memory_id=memory_id,
+                           affected=[memory_id], record=updated)
+    logger.info(f"长期记忆撤销 owner={owner_id} {memory_id}")
+    return result
+
+
+def cleanup_session(owner_id: str | None, session_id: str, *,
+                    now: datetime | None = None) -> ControlResult:
+    """删除来源会话时清理关联记忆与索引：物理删除来源为该会话的本人记忆。"""
+    if not long_term_memory_enabled():
+        return _disabled("cleanup")
+
+    removed: list[str] = []
+    try:
+        records = store.list_memories(owner_id, include_expired=True, now=now)
+    except MemoryDisabledError:
+        return ControlResult(False, "cleanup", "归属无法确定，个人记忆已停用")
+    for record in records:
+        if record.get("source_session_id") != session_id:
+            continue
+        if store.delete_memory(record["id"], owner_id):
+            removed.append(record["id"])
+
+    result = ControlResult(True, "cleanup", f"已清理 {len(removed)} 条关联记忆",
+                           affected=removed)
+    logger.info(f"删除会话 {session_id} 后清理长期记忆 owner={owner_id}：{removed}")
+    return result
