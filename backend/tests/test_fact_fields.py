@@ -131,7 +131,7 @@ def test_round_yes_points_no():
     check("拒绝理由指出属性未登记", "未在工具 lookup_race 下登记" in wrong.reason, wrong.reason)
     check("拒绝时保留原有有效记录",
           [(r["attribute"], r["value"], r["status"]) for r in store.list_injectable(ALICE)]
-          == [("轮次", "6", ACTIVE)])
+          == [("round", "6", ACTIVE)])
 
 
 # ---- 5. 字段与属性错配 ----
@@ -336,6 +336,102 @@ def test_preference_unaffected():
     check("偏好不需要证据也不受词表约束", d.accepted and d.kind == store.KIND_PREFERENCE, d.reason)
 
 
+# ---- 10. M1-2c：列表证据必须来自同一条记录 ----
+
+def test_same_list_record():
+    print("test_same_list_record")
+    qualifying = {
+        "tool": "get_qualifying_results", "source": "Jolpica 排位赛结果",
+        "called_at": "2026-12-18T10:00:00",
+        "params": {"year": 2026, "round_num": 6},
+        "result": [
+            {"position": 1, "driver": "Charles Leclerc", "team": "Ferrari",
+             "q3_time": "1:12.051", "gap_to_pole": 0},
+            {"position": 2, "driver": "Lando Norris", "team": "McLaren",
+             "q3_time": "1:12.180", "gap_to_pole": 0.129},
+        ],
+    }
+    scope_spec = [
+        {"key": "season", "path": "year", "equals": 2026, "from": "params"},
+        {"key": "round", "path": "round_num", "equals": 6, "from": "params"},
+    ]
+    scope = {"season": 2026, "round": 6}
+
+    ok = fact(ALICE, "Charles Leclerc", "排位名次", 1, qualifying,
+              {"entity": {"path": "0.driver", "equals": "Charles Leclerc"},
+               "attribute": {"path": "0.position"},
+               "value": {"path": "0.position", "equals": 1},
+               "scope": scope_spec},
+              scope=scope)
+    check("同一列表项可以写入", ok.accepted and ok.status == ACTIVE, ok.reason)
+
+    crossed = fact(ALICE, "Charles Leclerc", "排位名次", 2, qualifying,
+                   {"entity": {"path": "0.driver", "equals": "Charles Leclerc"},
+                    "attribute": {"path": "1.position"},
+                    "value": {"path": "1.position", "equals": 2},
+                    "scope": scope_spec},
+                   scope=scope)
+    check("跨列表项被拒绝", crossed.rejected and crossed.record is None, crossed.reason)
+    check("拒绝理由指出索引不一致", "相同索引" in crossed.reason, crossed.reason)
+    check("拒绝时保留原有有效记录",
+          [(r["entity"], r["value"]) for r in store.list_injectable(ALICE)]
+          == [("Charles Leclerc", "1")])
+
+
+# ---- 11. M1-2d：事实属性统一用规范键 ----
+
+def test_attribute_alias_unification():
+    print("test_attribute_alias_unification")
+    evidence6 = race_evidence(6, "2026-12-18T10:00:00")
+    first = fact(ALICE, "Monaco Grand Prix", "轮次", 6, evidence6, race_check("round", 6),
+                 scope={"season": 2026})
+    check("写入后存的是规范键", first.record["attribute"] == "round", str(first.record["attribute"]))
+
+    for alias in ("round", "第几站", "站次"):
+        same = fact(ALICE, "Monaco Grand Prix", alias, 6, evidence6, race_check("round", 6),
+                    scope={"season": 2026})
+        check(f"别名 {alias} 视为同一条", same.record["id"] == first.record["id"], same.reason)
+    check("只保留一条有效记录", len(store.list_injectable(ALICE)) == 1)
+
+    newer = fact(ALICE, "Monaco Grand Prix", "第几站", 8, race_evidence(8, "2026-12-18T11:00:00"),
+                 race_check("round", 8), scope={"season": 2026})
+    check("同属性不同值按证据更新",
+          newer.status == ACTIVE and newer.superseded == [first.record["id"]], newer.reason)
+    check("两个值不同时注入", [r["value"] for r in store.list_injectable(ALICE)] == ["8"])
+
+
+def test_legacy_alias_records():
+    print("test_legacy_alias_records")
+    legacy = store.add_memory(
+        ALICE, "Monaco Grand Prix", 6, kind=store.KIND_FACT, status=ACTIVE, source=USER,
+        attribute="第几站", scope={"season": 2026}, evidence=race_evidence(6),
+    )
+    same = fact(ALICE, "Monaco Grand Prix", "round", 6, race_evidence(6), race_check("round", 6),
+                scope={"season": 2026})
+    check("已存别名视为同一条", same.record["id"] == legacy["id"], same.reason)
+    check("不新增记录", len(store.list_memories(ALICE)) == 1)
+
+    changed = fact(ALICE, "Monaco Grand Prix", "站次", 8, race_evidence(8, "2026-12-18T11:00:00"),
+                   race_check("round", 8), scope={"season": 2026})
+    check("已存别名参与冲突",
+          changed.status == ACTIVE and changed.superseded == [legacy["id"]], changed.reason)
+    check("两个值不同时注入", [r["value"] for r in store.list_injectable(ALICE)] == ["8"])
+
+    store.add_memory(
+        ALICE, "Silverstone Circuit", 9, kind=store.KIND_FACT, status=ACTIVE, source=USER,
+        attribute="轮次", scope={"season": 2026},
+        evidence={"tool": "lookup_race", "source": "Jolpica 赛历",
+                  "called_at": "2026-12-18T10:00:00", "params": {"season": 2026},
+                  "result": {"found": True, "season": 2026, "round": 9,
+                             "race_name": "British Grand Prix"}},
+    )
+    migrated = guard.migrate_attribute_aliases(ALICE)
+    check("迁移改写全部别名", migrated == 2, str(migrated))
+    check("迁移后都是规范键",
+          all(r["attribute"] == "round" for r in store.list_memories(ALICE, include_expired=True)))
+    check("迁移幂等", guard.migrate_attribute_aliases(ALICE) == 0)
+
+
 TESTS = (
     test_registry_integrity,
     test_path_matching,
@@ -346,6 +442,9 @@ TESTS = (
     test_tools_without_scope,
     test_unregistered_tools,
     test_preference_unaffected,
+    test_same_list_record,
+    test_attribute_alias_unification,
+    test_legacy_alias_records,
 )
 
 

@@ -128,9 +128,44 @@ def _norm(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip().casefold()
 
 
+def _path_segments(path) -> list[str]:
+    parts = path if isinstance(path, (list, tuple)) else str(path).split(".")
+    return [str(p) for p in parts if str(p) != ""]
+
+
 def _norm_path(path) -> tuple:
-    parts = path if isinstance(path, list) else str(path).split(".")
-    return tuple(str(p) for p in parts)
+    return tuple(_path_segments(path))
+
+
+def _index_sequence(path) -> list[str]:
+    """路径里穿过列表的下标序列（按层级顺序）。"""
+    return [seg for seg in _path_segments(path) if seg.isdigit()]
+
+
+def _same_list_record(entity_path, attribute_path, value_path) -> str | None:
+    """实体、属性、值的路径在同一列表层级必须指向相同索引。
+
+    否则会把不同记录拼到一起：「0.driver」配「1.position」会写出
+    「勒克莱尔排位第 2」，而第 2 其实是诺里斯。
+    """
+    named = (("实体", entity_path), ("属性", attribute_path), ("值", value_path))
+    sequences = [(name, path, _index_sequence(path)) for name, path in named]
+    depth = max(len(seq) for _, _, seq in sequences)
+    for level in range(depth):
+        present = [(name, path, seq[level]) for name, path, seq in sequences if level < len(seq)]
+        if len({index for _, _, index in present}) > 1:
+            detail = "、".join(f"{name} {path}" for name, path, _ in present)
+            return f"实体、属性与值的路径在同一列表层级必须指向相同索引（{detail}）"
+    return None
+
+
+def canonical_attribute(kind: str, attribute) -> str:
+    """比较与存储用的属性键：事实统一成规范键，偏好没有词表、按归一化文本。"""
+    if kind == KIND_FACT:
+        resolved = fact_fields.resolve_attribute(attribute)
+        if resolved:
+            return resolved
+    return _norm(attribute)
 
 
 def _parse_ts(value) -> datetime | None:
@@ -308,6 +343,11 @@ def verify_fact(
             f"收到 {entity_spec['path']!r}"
         )
 
+    # 列表证据必须来自同一条记录：实体、属性、值在同一层级要用同一个下标
+    problem = _same_list_record(entity_spec["path"], attribute_spec["path"], value_spec["path"])
+    if problem:
+        return problem
+
     # 实体：记录里的实体要与声明一致，证据里也要是同一个实体
     if not _values_equal(entity, entity_spec["equals"]):
         return f"记录的实体与 evidence_check 声明不一致：记录 {entity!r}，声明 {entity_spec['equals']!r}"
@@ -424,6 +464,23 @@ def _should_promote(kind: str, update_intent: str, evidence: dict | None,
     return False, ""
 
 
+def migrate_attribute_aliases(owner_id: str | None) -> int:
+    """把某位用户已存的事实属性别名改写成规范键，返回改写条数。幂等。
+
+    写入路径本身已存规范键，冲突判断也会在读取时归一化，所以不跑迁移也不会出错；
+    迁移只是让存量数据干净，方便后续按规范键检索。
+    """
+    changed = 0
+    for record in store.list_memories(owner_id, include_expired=True):
+        if record["kind"] != KIND_FACT:
+            continue
+        canonical = fact_fields.resolve_attribute(record["attribute"])
+        if canonical and canonical != record["attribute"]:
+            store.set_attribute(record["id"], owner_id, canonical)
+            changed += 1
+    return changed
+
+
 def _mark_pending(owner_id, records: list[dict], new_record: dict, moment) -> None:
     """把冲突组里的每条记录都置为待核，并记下组内其他记录。"""
     group = [r["id"] for r in records] + [new_record["id"]]
@@ -512,13 +569,17 @@ def submit_correction(
             return Decision(False, None, resolved_kind, reason)
 
     # 冲突只比较：同一用户、同一类型、同一实体及属性、适用范围重叠；已撤销与已替代的不参与
-    entity_key, attribute_key, value_key = _norm(entity), _norm(attribute), _norm(value)
+    entity_key = _norm(entity)
+    attribute_key = canonical_attribute(resolved_kind, attribute)
+    value_key = _norm(value)
+    # 事实存规范键（「轮次」「第几站」「站次」都存成 round）；偏好保留原文本
+    stored_attribute = attribute_key if resolved_kind == KIND_FACT else attribute
     candidates = [
         r for r in existing_all
         if r["status"] not in (STATUS_REVOKED, STATUS_SUPERSEDED)
         and r["kind"] == resolved_kind
         and _norm(r["entity"]) == entity_key
-        and _norm(r["attribute"]) == attribute_key
+        and canonical_attribute(r["kind"], r["attribute"]) == attribute_key
         and _scopes_overlap(r.get("scope") or {}, scope_dict)
     ]
 
@@ -561,7 +622,7 @@ def submit_correction(
             record = store.add_memory(
                 owner_id, entity, value, source_session_id, expires_at,
                 kind=resolved_kind, status=STATUS_ACTIVE, source=source,
-                attribute=attribute, scope=scope_dict, utterance=utterance,
+                attribute=stored_attribute, scope=scope_dict, utterance=utterance,
                 evidence=evidence, now=moment,
             )
             return Decision(True, STATUS_ACTIVE, resolved_kind, f"已写入（{kind_reason}）", record)
@@ -571,7 +632,7 @@ def submit_correction(
                 record = store.add_memory(
                     owner_id, entity, value, source_session_id, expires_at,
                     kind=resolved_kind, status=STATUS_ACTIVE, source=source,
-                    attribute=attribute, scope=scope_dict, utterance=utterance,
+                    attribute=stored_attribute, scope=scope_dict, utterance=utterance,
                     evidence=evidence, now=moment,
                 )
                 superseded = _mark_superseded(owner_id, different, record, moment)
@@ -582,7 +643,7 @@ def submit_correction(
             record = store.add_memory(
                 owner_id, entity, value, source_session_id, expires_at,
                 kind=resolved_kind, status=STATUS_PENDING, source=source,
-                attribute=attribute, scope=scope_dict, utterance=utterance,
+                attribute=stored_attribute, scope=scope_dict, utterance=utterance,
                 evidence=evidence, conflict_with=[r["id"] for r in different], now=moment,
             )
             _mark_pending(owner_id, different, record, moment)
@@ -596,7 +657,7 @@ def submit_correction(
             record = store.add_memory(
                 owner_id, entity, value, source_session_id, expires_at,
                 kind=resolved_kind, status=STATUS_ACTIVE, source=source,
-                attribute=attribute, scope=scope_dict, utterance=utterance,
+                attribute=stored_attribute, scope=scope_dict, utterance=utterance,
                 evidence=evidence, now=moment,
             )
             superseded = _mark_superseded(owner_id, different, record, moment)
@@ -608,7 +669,7 @@ def submit_correction(
         record = store.add_memory(
             owner_id, entity, value, source_session_id, expires_at,
             kind=resolved_kind, status=STATUS_PENDING, source=source,
-            attribute=attribute, scope=scope_dict, utterance=utterance,
+            attribute=stored_attribute, scope=scope_dict, utterance=utterance,
             evidence=evidence, conflict_with=[r["id"] for r in different], now=moment,
         )
         _mark_pending(owner_id, different, record, moment)

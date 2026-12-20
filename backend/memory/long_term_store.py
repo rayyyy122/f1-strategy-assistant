@@ -355,6 +355,29 @@ def update_memory(
     return _row_to_dict(updated, moment)
 
 
+def set_attribute(memory_id: str, owner_id: str | None, attribute: str) -> dict | None:
+    """改写属性。只用于把历史别名归一到规范键（M1-2d），不算内容更新，不动 updated_at。"""
+    owner = _require_owner(owner_id)
+    text = (attribute or "").strip()
+    if len(text) > MAX_ATTRIBUTE_LEN:
+        raise ValueError(f"attribute 超过 {MAX_ATTRIBUTE_LEN} 字上限（实际 {len(text)}）")
+    with closing(_connect()) as conn:
+        row = conn.execute(
+            "SELECT * FROM memories WHERE id = ? AND owner_id = ?", (memory_id, owner)
+        ).fetchone()
+        if row is None:
+            return None
+        conn.execute(
+            "UPDATE memories SET attribute = ? WHERE id = ? AND owner_id = ?",
+            (text, memory_id, owner),
+        )
+        conn.commit()
+        updated = conn.execute(
+            "SELECT * FROM memories WHERE id = ? AND owner_id = ?", (memory_id, owner)
+        ).fetchone()
+    return _row_to_dict(updated, _now())
+
+
 def delete_memory(memory_id: str, owner_id: str | None) -> bool:
     """删除一条记忆。归属不符返回 False。"""
     owner = _require_owner(owner_id)
