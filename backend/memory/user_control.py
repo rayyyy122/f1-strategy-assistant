@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
 from ..config import long_term_memory_enabled
+from . import fact_verifier
 from . import long_term_store as store
 from . import write_guard as guard
 from .long_term_store import MemoryDisabledError
@@ -53,21 +54,20 @@ def list_for_user(owner_id: str | None, *, now: datetime | None = None) -> list[
         return []  # 归属不明：个人记忆停用
 
 
-def update(
+async def update(
     owner_id: str | None,
     memory_id: str,
     value: str,
     *,
     scope: dict | None = None,
     expires_at: str | None = None,
-    evidence: dict | None = None,
-    evidence_check: dict | None = None,
     utterance: str | None = None,
     now: datetime | None = None,
 ) -> ControlResult:
     """更新：用户明确永久修改一条记忆，新值生效、旧值失效。
 
-    走写入校验，所以事实仍需证据；核验失败时拒绝新值并保留旧值。
+    走写入校验；比赛事实的证据由服务端自己查工具核验，客户端提交的证据一律不采信，
+    核验失败时拒绝新值并保留旧值。
     """
     if not long_term_memory_enabled():
         return _disabled("update", memory_id)
@@ -84,15 +84,27 @@ def update(
         return ControlResult(False, "update", "这条记忆已被替代，请更新当前生效的那条",
                              memory_id=memory_id)
 
+    evidence = evidence_check = None
+    entity, attribute = target["entity"], target["attribute"]
+    wanted_scope = scope if scope is not None else (target.get("scope") or {})
+    if target["kind"] == store.KIND_FACT:
+        verified, reason = await fact_verifier.verify(entity, attribute, value, wanted_scope)
+        if verified is None:
+            return ControlResult(False, "update", f"事实核验未通过：{reason}",
+                                 memory_id=memory_id)
+        entity, attribute, value = verified.entity, verified.attribute, verified.value
+        wanted_scope = verified.scope
+        evidence, evidence_check = verified.evidence, verified.evidence_check
+
     decision = guard.submit_correction(
         owner_id,
-        target["entity"],
-        target["attribute"],
+        entity,
+        attribute,
         value,
         utterance or f"用户更新：{target['entity']} 的 {target['attribute']} 改为 {value}",
         source=store.SOURCE_USER_EXPLICIT,
         kind=target["kind"],
-        scope=scope if scope is not None else (target.get("scope") or {}),
+        scope=wanted_scope,
         update_intent=guard.UPDATE_INTENT_PERMANENT,
         evidence=evidence,
         evidence_check=evidence_check,

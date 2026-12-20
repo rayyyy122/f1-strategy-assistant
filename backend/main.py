@@ -95,8 +95,6 @@ class UpdateMemoryRequest(BaseModel):
     value: str
     scope: dict | None = None
     expires_at: str | None = None
-    evidence: dict | None = None
-    evidence_check: dict | None = None
     utterance: str | None = None
 
 
@@ -180,10 +178,9 @@ async def update_memory(
     """更新一条记忆：新值生效、旧值失效。"""
     from .memory import user_control
 
-    result = user_control.update(
+    result = await user_control.update(
         client_id, memory_id, request.value,
         scope=request.scope, expires_at=request.expires_at,
-        evidence=request.evidence, evidence_check=request.evidence_check,
         utterance=request.utterance,
     )
     if not result.ok:
@@ -309,6 +306,7 @@ async def chat(
                 history=request.history,
                 memory=memory,
                 owner_id=client_id,
+                session_id=session_id,
             ):
                 # 记录关键事件
                 etype = event.get("type")

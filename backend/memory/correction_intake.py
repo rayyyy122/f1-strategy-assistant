@@ -1,0 +1,218 @@
+"""聊天里的明确纠正 → 长期记忆写入（Phase 1 / M1-4f）。
+
+规则优先，模型兜底：
+
+- **规则**只认「别名叫法」这类纠正（实体 + 指代类动词 + 值），并识别
+  永久 / 临时 / 意图不明；
+- 规则判不出来（复杂表达、比赛事实）时，才让模型抽取结构化字段；
+- 意图：永久 → 交给写入校验；临时 → 不落库；不明 → 先澄清。
+
+只做识别，不写库；写入仍走 write_guard.submit_correction。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+
+from ..config import LLM_MODEL
+from ..harness.logger import token_tracker
+from ..harness.retry import retry_async
+from ..llm_client import get_client
+
+logger = logging.getLogger(__name__)
+
+PERMANENT = "permanent"
+TEMPORARY = "temporary"
+UNKNOWN = "unknown"
+
+_PERMANENT_MARKERS = ("以后", "一直", "永久", "记住", "默认", "从此")
+_TEMP_MARKERS = ("这次", "本次", "暂时", "今天", "这一场", "这场", "先按")
+_QUESTION_MARKERS = ("？", "?", "吗", "谁", "什么", "怎么", "如何", "为什么")
+_ANALYSIS_MARKERS = ("分析", "复盘", "介绍", "预测", "对比", "查一下", "帮我看", "看看")
+
+_ENTITY_PREFIXES = (
+    "以后我说", "以后我说的", "以后", "我说", "我说的", "我指", "请记住", "帮我记住",
+    "记住", "默认", "这次", "本次", "暂时", "今天", "这一场", "这场", "先按",
+)
+
+# 实体与值都允许含空格（英文名如 Red Bull Racing），只在标点处截断
+_ASSIGN_RE = re.compile(
+    r"(?P<entity>[^，。；,;、？！?!]{1,20}?)\s*[，,]?\s*"
+    r"(?:指代|指的是|是指|指|代表|算作|算|改成|理解为|当作)\s*"
+    r"(?P<value>[^，。；,;、？！?!]{1,40})"
+)
+
+_SYSTEM_PROMPT = """你是长期记忆纠正抽取器。判断用户这句话是否在明确纠正一个长期说法（别名、称呼、比赛事实），并抽取字段。
+
+只输出 JSON：
+{"is_correction": true, "entity": "", "attribute": "", "value": "", "kind": "preference", "intent": "permanent", "scope": {}}
+
+规则：
+- 只是提问、分析请求或闲聊 → {"is_correction": false}
+- attribute：别名叫法填「指代」；比赛事实填规范键（round、points、team_name、driver_name、length_km 等）
+- kind：个人叫法/习惯 → preference；客观赛事数据 → fact
+- intent：以后/一直/记住 → permanent；这次/暂时/今天 → temporary；看不出 → unknown
+- scope 只填 season 与 round，没有就留空对象"""
+
+
+@dataclass
+class Correction:
+    entity: str
+    attribute: str
+    value: str
+    kind: str = "preference"
+    intent: str = UNKNOWN
+    scope: dict = field(default_factory=dict)
+    source: str = "rule"   # rule / model
+
+
+def _strip_prefixes(text: str) -> str:
+    out = (text or "").strip()
+    changed = True
+    while changed:
+        changed = False
+        for prefix in _ENTITY_PREFIXES:
+            if out.startswith(prefix) and len(out) > len(prefix):
+                out = out[len(prefix):].strip()
+                changed = True
+    return out
+
+
+def _intent_of(prompt: str) -> str:
+    permanent = any(m in prompt for m in _PERMANENT_MARKERS)
+    temporary = any(m in prompt for m in _TEMP_MARKERS)
+    if permanent and not temporary:
+        return PERMANENT
+    if temporary and not permanent:
+        return TEMPORARY
+    return UNKNOWN
+
+
+def _scope_of(prompt: str) -> dict:
+    scope: dict = {}
+    year = re.search(r"(20\d{2})", prompt)
+    if year:
+        scope["season"] = int(year.group(1))
+    round_match = re.search(r"第\s*(\d+)\s*站|\b[rR](\d+)\b", prompt)
+    if round_match:
+        scope["round"] = int(round_match.group(1) or round_match.group(2))
+    return scope
+
+
+def looks_like_correction(prompt: str) -> bool:
+    """便宜的预筛：像纠正才值得花一次模型调用。"""
+    text = (prompt or "").strip()
+    if not text:
+        return False
+    if any(m in text for m in _ANALYSIS_MARKERS) or any(m in text for m in _QUESTION_MARKERS):
+        return False
+    return bool(_ASSIGN_RE.search(text)) or any(
+        m in text for m in ("指", "是", "记住", "以后", "这次", "暂时")
+    )
+
+
+def detect_by_rule(prompt: str) -> Correction | None:
+    """规则识别：只认别名叫法这类纠正。"""
+    text = (prompt or "").strip()
+    if not text or any(m in text for m in _ANALYSIS_MARKERS):
+        return None
+    if any(m in text for m in _QUESTION_MARKERS):
+        return None
+    match = _ASSIGN_RE.search(text)
+    if not match:
+        return None
+    entity = _strip_prefixes(match.group("entity"))
+    value = match.group("value").strip()
+    if not entity or not value:
+        return None
+    return Correction(
+        entity=entity,
+        attribute="指代",
+        value=value,
+        kind="preference",
+        intent=_intent_of(text),
+        scope=_scope_of(text),
+        source="rule",
+    )
+
+
+def _parse_model(text: str) -> Correction | None:
+    raw = text or ""
+    if "```json" in raw:
+        start = raw.index("```json") + 7
+        end = raw.index("```", start)
+        raw = raw[start:end]
+    elif "{" in raw:
+        start = raw.index("{")
+        end = raw.rindex("}") + 1
+        raw = raw[start:end]
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("is_correction"):
+        return None
+    entity = str(data.get("entity") or "").strip()
+    value = str(data.get("value") or "").strip()
+    if not entity or not value:
+        return None
+    kind = "fact" if data.get("kind") == "fact" else "preference"
+    intent = data.get("intent") if data.get("intent") in (PERMANENT, TEMPORARY, UNKNOWN) else UNKNOWN
+    scope = data.get("scope") if isinstance(data.get("scope"), dict) else {}
+    scope = {k: v for k, v in scope.items() if k in ("season", "round")}
+    return Correction(
+        entity=entity,
+        attribute=str(data.get("attribute") or ("指代" if kind == "preference" else "")).strip(),
+        value=value,
+        kind=kind,
+        intent=intent,
+        scope=scope,
+        source="model",
+    )
+
+
+async def detect_by_model(prompt: str) -> Correction | None:
+    """模型兜底：规则判不出来时抽取结构化字段。"""
+    messages = [
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        {"role": "user", "content": prompt},
+    ]
+    kwargs: dict = {"model": LLM_MODEL, "max_tokens": 300, "messages": messages}
+    if "reasoner" not in LLM_MODEL:
+        kwargs["temperature"] = 0
+    try:
+        client = get_client()
+        response = await retry_async(
+            lambda: asyncio.to_thread(client.chat.completions.create, **kwargs),
+            name="memory_intake",
+            attempts=2,
+            base_delay=0.5,
+            max_delay=2.0,
+            timeout=30.0,
+        )
+        text = response.choices[0].message.content or ""
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"纠正抽取失败，按普通对话处理: {e}")
+        return None
+
+    usage = getattr(response, "usage", None)
+    if usage is not None:
+        token_tracker.record(
+            input_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            output_tokens=getattr(usage, "completion_tokens", 0) or 0,
+        )
+    return _parse_model(text)
+
+
+async def detect(prompt: str) -> Correction | None:
+    """识别一句话是否是明确纠正；不是则返回 None。"""
+    rule = detect_by_rule(prompt)
+    if rule is not None:
+        return rule
+    if not looks_like_correction(prompt):
+        return None
+    return await detect_by_model(prompt)

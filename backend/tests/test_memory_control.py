@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from backend.memory import fact_verifier
 from backend.memory import long_term_store as store
 from backend.memory import retrieval
 from backend.memory import user_control
@@ -34,6 +35,11 @@ def check(name: str, condition: bool, detail: str = ""):
     else:
         FAILURES.append(f"{name} {detail}".strip())
         print(f"  FAIL  {name} {detail}".strip())
+
+
+def run_update(owner, memory_id, value, **kwargs):
+    """M1-4f 起 update 变成协程（事实要服务端核验），测试里统一跑起来。"""
+    return asyncio.run(user_control.update(owner, memory_id, value, **kwargs))
 
 
 def write_pref(owner, entity, value, attribute="指代", **kwargs):
@@ -94,7 +100,7 @@ def test_update_preference():
     print("test_update_preference")
     first = write_pref(ALICE, "红牛", "Red Bull Racing")
 
-    result = user_control.update(ALICE, first.record["id"], "Racing Bulls")
+    result = run_update(ALICE, first.record["id"], "Racing Bulls")
     check("更新成功", result.ok and result.action == "update", result.reason)
     check("记录了受影响的记录", first.record["id"] in result.affected and result.memory_id != first.record["id"],
           str(result.affected))
@@ -102,14 +108,14 @@ def test_update_preference():
     check("旧值失效", store.get_memory(first.record["id"], ALICE)["status"] == SUPERSEDED)
     check("旧值不再注入", injected(ALICE, "红牛") == ["Racing Bulls"], str(injected(ALICE, "红牛")))
 
-    same = user_control.update(ALICE, result.memory_id, "Racing Bulls")
+    same = run_update(ALICE, result.memory_id, "Racing Bulls")
     check("值未变化时幂等", same.ok and same.memory_id == result.memory_id, same.reason)
     check("幂等不影响其他记录", len(user_control.list_for_user(ALICE)) == 2)
 
-    stale = user_control.update(ALICE, first.record["id"], "别的")
+    stale = run_update(ALICE, first.record["id"], "别的")
     check("已替代的记录不能更新", not stale.ok and "已被替代" in stale.reason, stale.reason)
 
-    other = user_control.update(BOB, result.memory_id, "篡改")
+    other = run_update(BOB, result.memory_id, "篡改")
     check("他人更新视为不存在", not other.ok and other.not_found, other.reason)
     check("他人更新不泄露存在性", other.reason == "未找到这条记忆", other.reason)
     check("记录未被篡改", store.get_memory(result.memory_id, ALICE)["value"] == "Racing Bulls")
@@ -120,19 +126,31 @@ def test_update_preference():
 def test_update_fact():
     print("test_update_fact")
     first = write_fact(ALICE, 6, "2026-12-18T10:00:00")
+    original = fact_verifier.verify
 
-    no_evidence = user_control.update(ALICE, first.record["id"], 8)
-    check("事实更新缺证据被拒", not no_evidence.ok and "证据" in no_evidence.reason, no_evidence.reason)
-    check("拒绝时保留旧值", store.get_memory(first.record["id"], ALICE)["status"] == ACTIVE)
+    async def verify_fail(entity, attribute, value, scope=None):
+        return None, "核验未通过：工具返回 6，与说法 8 不符"
 
-    ok = user_control.update(
-        ALICE, first.record["id"], 8,
-        evidence=race_evidence(8, "2026-12-18T11:00:00"), evidence_check=race_check(8),
-    )
-    check("带证据更新成功", ok.ok and ok.memory_id != first.record["id"], ok.reason)
-    check("新值生效、旧值失效",
-          store.get_memory(ok.memory_id, ALICE)["status"] == ACTIVE
-          and store.get_memory(first.record["id"], ALICE)["status"] == SUPERSEDED)
+    async def verify_ok(entity, attribute, value, scope=None):
+        return fact_verifier.VerifiedFact(
+            entity="Monaco Grand Prix", attribute="round", value=8, scope={"season": 2026},
+            evidence=race_evidence(8, "2026-12-18T11:00:00"), evidence_check=race_check(8),
+        ), ""
+
+    fact_verifier.verify = verify_fail
+    try:
+        failed = run_update(ALICE, first.record["id"], 8)
+        check("事实更新核验失败被拒", not failed.ok and "核验未通过" in failed.reason, failed.reason)
+        check("拒绝时保留旧值", store.get_memory(first.record["id"], ALICE)["status"] == ACTIVE)
+
+        fact_verifier.verify = verify_ok
+        ok = run_update(ALICE, first.record["id"], 8)
+        check("核验通过后更新成功", ok.ok and ok.memory_id != first.record["id"], ok.reason)
+        check("新值生效、旧值失效",
+              store.get_memory(ok.memory_id, ALICE)["status"] == ACTIVE
+              and store.get_memory(first.record["id"], ALICE)["status"] == SUPERSEDED)
+    finally:
+        fact_verifier.verify = original
 
 
 # ---- 4. 撤销 ----
@@ -151,7 +169,7 @@ def test_revoke():
     again = user_control.revoke(ALICE, pending.record["id"])
     check("重复撤销幂等", again.ok and again.affected == [], again.reason)
 
-    blocked = user_control.update(ALICE, pending.record["id"], "别的")
+    blocked = run_update(ALICE, pending.record["id"], "别的")
     check("已撤销的记录不能更新", not blocked.ok and "已撤销" in blocked.reason, blocked.reason)
 
     other = user_control.revoke(BOB, first.record["id"])
@@ -192,7 +210,7 @@ def test_switch_off():
     store.list_memories = spy
     try:
         check("查看返回空", user_control.list_for_user(ALICE) == [])
-        check("更新被拒", not user_control.update(ALICE, "mem_x", "值").ok)
+        check("更新被拒", not run_update(ALICE, "mem_x", "值").ok)
         check("撤销被拒", not user_control.revoke(ALICE, "mem_x").ok)
         check("清理被拒", not user_control.cleanup_session(ALICE, "sess_1").ok)
         check("没有读取存储", called["read"] is False)

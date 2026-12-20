@@ -165,6 +165,7 @@ async def handle_prompt(
     history: list[dict] | None = None,
     memory: MemoryManager | None = None,
     owner_id: str | None = None,
+    session_id: str | None = None,
 ) -> AsyncGenerator[dict, None]:
     """处理用户 prompt，流式返回 SSE 事件。
 
@@ -178,6 +179,19 @@ async def handle_prompt(
         memory = MemoryManager()
 
     history = history or []
+
+    # ---- 聊天里的明确纠正（M1-4f）----
+    # 开关关闭或归属不明时既不识别也不创建记忆；识别到纠正就直接处理，不再走常规路由。
+    if owner_id:
+        from ..config import long_term_memory_enabled
+        from ..memory import correction_intake
+
+        if long_term_memory_enabled():
+            correction = await correction_intake.detect(prompt)
+            if correction is not None:
+                async for event in _handle_correction(correction, prompt, owner_id, session_id):
+                    yield event
+                return
     event_queue: asyncio.Queue = asyncio.Queue(maxsize=100)
     total_start = time.time()
 
@@ -567,6 +581,65 @@ async def _extract_fields_from_prompt(extracted: dict, prompt: str) -> dict:
                 break
 
     return extracted
+
+
+async def _handle_correction(correction, prompt: str, owner_id: str, session_id: str | None):
+    """处理聊天里的一条明确纠正：写入、说明临时指令不落库，或先澄清。"""
+    from ..memory import fact_verifier
+    from ..memory import long_term_store as memory_store
+    from ..memory import write_guard as memory_guard
+    from ..memory.correction_intake import TEMPORARY, UNKNOWN
+
+    if correction.intent == TEMPORARY:
+        reply = "这次的说法我只按本次对话处理，不会写进长期记忆。"
+    elif correction.intent == UNKNOWN:
+        reply = (
+            f"你是说以后「{correction.entity}」都这样理解，还是只是这一次？"
+            "确认后我再记下来。"
+        )
+    else:
+        evidence = evidence_check = None
+        entity, attribute, value, scope = (
+            correction.entity, correction.attribute, correction.value, correction.scope,
+        )
+        if correction.kind == "fact":
+            verified, reason = await fact_verifier.verify(entity, attribute, value, scope)
+            if verified is None:
+                reply = f"这条比赛事实没能核实（{reason}），我没有写入。"
+                yield {"type": "agent_start", "agent": "scope_guard", "label": "记忆"}
+                yield {"type": "agent_text", "agent": "scope_guard", "delta": reply}
+                yield {"type": "agent_complete", "agent": "scope_guard"}
+                return
+            entity, attribute, value, scope = (
+                verified.entity, verified.attribute, verified.value, verified.scope,
+            )
+            evidence, evidence_check = verified.evidence, verified.evidence_check
+
+        decision = memory_guard.submit_correction(
+            owner_id, entity, attribute, value, prompt,
+            source=memory_store.SOURCE_USER_EXPLICIT,
+            kind=memory_store.KIND_FACT if correction.kind == "fact" else memory_store.KIND_PREFERENCE,
+            scope=scope,
+            update_intent=memory_guard.UPDATE_INTENT_PERMANENT,
+            evidence=evidence,
+            evidence_check=evidence_check,
+            source_session_id=session_id,
+        )
+        if decision.rejected:
+            reply = f"没能记住这条纠正：{decision.reason}"
+        elif decision.status == memory_store.STATUS_PENDING:
+            reply = f"已记下，但与已有记忆冲突，暂时不会生效（{decision.reason}）。"
+        else:
+            record = decision.record or {}
+            attribute_text = f"的{record.get('attribute')}" if record.get("attribute") else ""
+            reply = (
+                f"已记住：「{record.get('entity')}」{attribute_text} = {record.get('value')}，"
+                "新会话里也会这样理解。"
+            )
+
+    yield {"type": "agent_start", "agent": "scope_guard", "label": "记忆"}
+    yield {"type": "agent_text", "agent": "scope_guard", "delta": reply}
+    yield {"type": "agent_complete", "agent": "scope_guard"}
 
 
 def _intent_text(intent) -> str:
