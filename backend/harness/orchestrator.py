@@ -219,23 +219,9 @@ async def handle_prompt(
         f"Router → {routing_msg} (mode={intent.mode}, season={intent.season}, round={intent.round})"
     )
 
-    # ---- 长期记忆检索（M1-3）----
-    # 开关关闭或归属不明时 retrieve 直接返回空，不碰存储；检索失败也不影响原有分析。
-    memory_block = ""
-    try:
-        from ..memory import retrieval
-
-        hint_text = " ".join(str(x) for x in (prompt, intent.team, intent.driver, intent.race_name) if x)
-        records = retrieval.retrieve(
-            owner_id, hint_text, history=history,
-            season=intent.season, round_num=intent.round,
-        )
-        memory_block = retrieval.render_memory_block(records)
-        if records:
-            logger.info(f"长期记忆注入 {len(records)} 条（owner={owner_id}）")
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"长期记忆检索失败，继续原有分析: {e}")
-        memory_block = ""
+    # ---- 长期记忆检索入口（M1-3）----
+    # 各流程在最终确认赛季/轮次之后再取注入块；开关关闭或归属不明时不会碰存储。
+    memory_lookup = _make_memory_lookup(owner_id, prompt, history)
 
     # ---- 根据 mode 分发 ----
     # 使用 drain helper 在 Agent 执行时同步抽取 event_queue 的流式事件
@@ -244,14 +230,14 @@ async def handle_prompt(
             # pre_race 之前先过 intake gate：缺字段就反问、不进策略分析
             async for event in _drain_with(
                 _run_intake_then_pre_race(intent, prompt, history, event_queue, memory,
-                                            memory_block=memory_block),
+                                            memory_lookup=memory_lookup),
                 event_queue,
             ):
                 yield event
 
         elif intent.mode == "post_race":
             async for event in _drain_with(
-                _run_post_race(intent, prompt, event_queue, memory, memory_block=memory_block),
+                _run_post_race(intent, prompt, event_queue, memory, memory_lookup=memory_lookup),
                 event_queue,
             ):
                 yield event
@@ -264,7 +250,8 @@ async def handle_prompt(
             # 并明确告知结构化结果已不在 —— 不虚构上一轮的分析。
             if memory.has_analysis():
                 async for event in _drain_with(
-                    _run_follow_up(intent, prompt, event_queue, memory, memory_block=memory_block),
+                    _run_follow_up(intent, prompt, event_queue, memory,
+                                    memory_lookup=memory_lookup, history=history),
                     event_queue,
                 ):
                     yield event
@@ -272,7 +259,7 @@ async def handle_prompt(
                 logger.info("follow_up 无结构化分析结果（重启或会话切换），按历史回答并说明限制")
                 async for event in _drain_with(
                     _run_quick(prompt, event_queue, memory, force_tool=False, history=history,
-                               degraded_context=True, memory_block=memory_block),
+                               degraded_context=True, memory_lookup=memory_lookup, mode=intent.mode),
                     event_queue,
                 ):
                     yield event
@@ -280,7 +267,7 @@ async def handle_prompt(
         elif intent.mode == "track_info":
             async for event in _drain_with(
                 _run_quick(prompt, event_queue, memory, force_tool=True, history=history,
-                           memory_block=memory_block),
+                           memory_lookup=memory_lookup, mode=intent.mode),
                 event_queue,
             ):
                 yield event
@@ -303,7 +290,7 @@ async def handle_prompt(
             # quick_question 或未知 mode：不强制工具
             async for event in _drain_with(
                 _run_quick(prompt, event_queue, memory, force_tool=False, history=history,
-                           memory_block=memory_block),
+                           memory_lookup=memory_lookup, mode=intent.mode),
                 event_queue,
             ):
                 yield event
@@ -569,6 +556,52 @@ async def _extract_fields_from_prompt(extracted: dict, prompt: str) -> dict:
     return extracted
 
 
+def _intent_text(intent) -> str:
+    """路由识别出的车队/车手/赛事名，拼进实体匹配文本。"""
+    return " ".join(
+        str(x) for x in (getattr(intent, "team", None), getattr(intent, "driver", None),
+                         getattr(intent, "race_name", None))
+        if x
+    )
+
+
+def _make_memory_lookup(owner_id, prompt, history):
+    """生成「按当前上下文取长期记忆注入块」的协程。
+
+    各流程在最终确认赛季/轮次之后调用它；检索或临时指代判断失败都只记警告。
+    """
+    from ..memory import retrieval
+    from ..memory.override_filter import filter_overridden
+
+    async def lookup(*, mode, extra_text: str = "", season=None, round_num=None) -> str:
+        text = " ".join(str(x) for x in (prompt, extra_text) if x)
+        result = retrieval.retrieve(
+            owner_id, text, mode=mode, history=history, season=season, round_num=round_num,
+        )
+        records = result.records
+        if records:
+            # 当前明确指令优先（M1-3c）：本次说了不同的临时说法，就不注入冲突的长期偏好
+            records = await filter_overridden(prompt, records)
+        if records or result.notes:
+            logger.info(f"长期记忆注入 {len(records)} 条、提示 {len(result.notes)} 条（owner={owner_id}）")
+        return retrieval.render_memory_block(
+            retrieval.RetrievalResult(records=records, notes=result.notes)
+        )
+
+    return lookup
+
+
+async def _memory_block(lookup, **kwargs) -> str:
+    """取注入块；没有 lookup 或出错时返回空串，让原有分析继续。"""
+    if lookup is None:
+        return ""
+    try:
+        return await lookup(**kwargs)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"长期记忆检索失败，继续原有分析: {e}")
+        return ""
+
+
 async def _run_intake_then_pre_race(
     intent: Intent,
     prompt: str,
@@ -576,10 +609,15 @@ async def _run_intake_then_pre_race(
     event_queue: asyncio.Queue,
     memory: MemoryManager,
     *,
-    memory_block: str = "",
+    memory_lookup=None,
 ) -> AsyncGenerator[dict, None]:
     """先跑 intake agent 校验必填字段，齐了才进 _run_pre_race；缺了就反问。"""
     yield {"type": "agent_start", "agent": "intake"}
+
+    intake_block = await _memory_block(
+        memory_lookup, mode="pre_race", extra_text=_intent_text(intent),
+        season=intent.season, round_num=intent.round,
+    )
 
     intake_agent = AGENT_FACTORIES["intake"]()
     intake_context = {
@@ -593,7 +631,7 @@ async def _run_intake_then_pre_race(
             "season": intent.season,
             "round": intent.round,
         },
-        "memory_block": memory_block,
+        "memory_block": intake_block,
     }
     intake_output = await intake_agent.run(intake_context, None, force_first_tool_call=False)
     yield {"type": "agent_complete", "agent": "intake", "output": intake_output.data}
@@ -638,7 +676,7 @@ async def _run_intake_then_pre_race(
     )
 
     # 继续完整 pre_race 流程
-    async for event in _run_pre_race(intent, prompt, event_queue, memory, memory_block=memory_block):
+    async for event in _run_pre_race(intent, prompt, event_queue, memory, memory_lookup=memory_lookup):
         yield event
 
 
@@ -648,7 +686,7 @@ async def _run_pre_race(
     event_queue: asyncio.Queue,
     memory: MemoryManager,
     *,
-    memory_block: str = "",
+    memory_lookup=None,
 ) -> AsyncGenerator[dict, None]:
     """赛前策略分析——完整 4 Agent 流程。"""
     season = intent.season
@@ -670,6 +708,12 @@ async def _run_pre_race(
         yield card
 
     yield {"type": "progress", "step": "done", "message": "数据加载完成，开始 Agent 分析"}
+
+    # 场次已由 intake 与赛历最终确认，这里重新筛选记忆（M1-3a）
+    memory_block = await _memory_block(
+        memory_lookup, mode="pre_race", extra_text=_intent_text(intent),
+        season=intent.season, round_num=intent.round,
+    )
 
     # Step 2: Race Context (先跑，为后续 Agent 提供上下文)
     yield {"type": "agent_start", "agent": "race_context", "intermediate": True}
@@ -826,7 +870,7 @@ async def _latest_completed_race(season: int) -> dict | None:
     return max(completed, key=lambda r: r["date"])
 
 
-async def _run_post_race(intent, prompt, event_queue, memory, *, memory_block: str = ""):
+async def _run_post_race(intent, prompt, event_queue, memory, *, memory_lookup=None):
     """赛后复盘——加载实际结果，对比预测。"""
     from .time_context import current_season
 
@@ -965,6 +1009,11 @@ async def _run_post_race(intent, prompt, event_queue, memory, *, memory_block: s
             "请简要介绍这场比赛的实际结果亮点，并建议用户先进行赛前预测再来复盘。"
             "用中文回答，200字以内。"
         )
+    # 轮次已由赛历解析最终确认，这里重新筛选记忆（M1-3a）
+    memory_block = await _memory_block(
+        memory_lookup, mode="post_race", extra_text=_intent_text(intent),
+        season=season, round_num=round_num,
+    )
     summary_context = {"task": task, "prompt": prompt, "memory_block": memory_block}
     summary_output = await summary_agent.run(summary_context, event_queue)
     # 复盘总结不写进工作记忆的 agent_outputs：否则后续追问会把复盘文字当成上一轮的策略分析
@@ -1123,7 +1172,7 @@ def _parse_pit_window(text: str) -> tuple[int, int] | None:
     return None
 
 
-async def _run_follow_up(intent, prompt, event_queue, memory, *, memory_block: str = ""):
+async def _run_follow_up(intent, prompt, event_queue, memory, *, memory_lookup=None, history=None):
     """多轮追问——保留上下文，仅运行 Synthesis。"""
     upstream = memory.working.get_agent_outputs()
     if not upstream:
@@ -1132,6 +1181,13 @@ async def _run_follow_up(intent, prompt, event_queue, memory, *, memory_block: s
 
     yield {"type": "agent_start", "agent": "synthesis"}
     synth_agent = AGENT_FACTORIES["synthesis"]()
+    # 追问按已确认的分析对象检索，并沿用历史里的实体（M1-3b）
+    race = memory.get_confirmed_race() or {}
+    memory_block = await _memory_block(
+        memory_lookup, mode="follow_up",
+        extra_text=" ".join(str(x) for x in (race.get("team"), race.get("driver"), race.get("race_name")) if x),
+        season=race.get("season"), round_num=race.get("round"),
+    )
     synth_context = {
         "task": f"基于之前的分析，回答用户的追问",
         "upstream_outputs": upstream,
@@ -1152,7 +1208,8 @@ async def _run_quick(
     force_tool: bool = False,
     history: list[dict] | None = None,
     degraded_context: bool = False,
-    memory_block: str = "",
+    memory_lookup=None,
+    mode: str = "quick_question",
 ):
     """快速回答——单 Agent。
 
@@ -1193,6 +1250,8 @@ async def _run_quick(
             "只能依据对话历史回答；历史里没有的数据不要编造，"
             "信息不足就直说，并建议用户重新做一次赛前分析。"
         )
+    # 独立快问只用当前这句话匹配实体，不因历史提及而注入无关记忆（M1-3b）
+    memory_block = await _memory_block(memory_lookup, mode=mode)
     context = {"task": task, "prompt": prompt, "history": history or [], "memory_block": memory_block}
     output = await agent.run(context, event_queue, force_first_tool_call=force_tool)
     # 快问答案不写进工作记忆的 agent_outputs：否则会覆盖上一轮赛前分析的上游输出，
