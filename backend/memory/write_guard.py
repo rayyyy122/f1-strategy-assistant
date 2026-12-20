@@ -35,6 +35,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from ..config import long_term_memory_enabled
 from . import fact_fields
 from . import long_term_store as store
 from .long_term_store import (
@@ -529,6 +530,10 @@ def submit_correction(
 
     归属为空时抛 MemoryDisabledError（个人记忆整体停用，不是「这条被拒绝」）。
     """
+    if not long_term_memory_enabled():
+        # 开关关闭：不读也不写长期记忆
+        return Decision(False, None, None, "长期记忆开关已关闭（不读也不写）")
+
     moment = now or datetime.now()
     # 事实的值可能是数字（轮次、名次），统一成文本再校验与比较
     entity = "" if entity is None else str(entity)

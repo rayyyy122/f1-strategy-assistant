@@ -241,6 +241,7 @@ async def chat(
                 prompt=request.prompt,
                 history=request.history,
                 memory=memory,
+                owner_id=client_id,
             ):
                 # 记录关键事件
                 etype = event.get("type")

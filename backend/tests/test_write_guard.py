@@ -4,6 +4,7 @@
     PYTHONPATH=$PWD python backend/tests/test_write_guard.py
 """
 
+import os
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -504,13 +505,20 @@ TESTS = (
 
 
 def run_isolated(fn) -> None:
+    """每个用例用独立的空库，并打开长期记忆开关（默认关闭）。"""
     original = store.DB_PATH
+    original_env = os.environ.get("F1_MEMORY_LONG_TERM")
+    os.environ["F1_MEMORY_LONG_TERM"] = "on"
     with tempfile.TemporaryDirectory() as tmp:
         store.DB_PATH = Path(tmp) / "test_write_guard.db"
         try:
             fn()
         finally:
             store.DB_PATH = original
+            if original_env is None:
+                os.environ.pop("F1_MEMORY_LONG_TERM", None)
+            else:
+                os.environ["F1_MEMORY_LONG_TERM"] = original_env
 
 
 def main() -> int:
