@@ -244,7 +244,8 @@ def test_fact_verification():
             "scope": [{"key": "season", "path": "races.0.season", "equals": 2026}],
         },
     )
-    check("支持嵌套路径核对", nested.accepted, nested.reason)
+    check("未登记的字段路径被拒绝",
+          nested.rejected and "只允许使用" in nested.reason, nested.reason)
 
 
 # ---- 5. 偏好冲突：永久修改 / 临时指令 / 意图不明 ----
@@ -298,8 +299,13 @@ def test_fact_conflict():
     check("矛盾期间不注入", store.list_injectable(BOB) == [])
     check("旧事实也待核", store.get_memory(base.record["id"], BOB)["status"] == PENDING)
 
-    other_tool = fact(ALICE, 9, called_at="2026-12-18T13:00:00", tool="lookup_team")
-    check("不同工具的证据：均待核", other_tool.status == PENDING, other_tool.reason)
+    # 不同工具的证据：守卫层会先在属性词表处拒绝（lookup_team 没有 round 属性），
+    # 这里直接验证判定函数本身
+    check("不同工具不算权威更新",
+          guard._is_authoritative_update(
+              {"tool": "lookup_team", "called_at": "2026-12-18T13:00:00"},
+              [{"evidence": {"tool": "lookup_race", "called_at": "2026-12-18T10:00:00"}}],
+          ) is False)
 
     before = [r["value"] for r in store.list_injectable(BOB)]
     failed = fact(BOB, 7, evidence=make_evidence(6, "2026-12-18T14:00:00"), check_spec=make_check(7))
@@ -403,6 +409,83 @@ def test_unknown_owner_disables():
         expect_disabled(f"写入停用 {owner!r}", pref, owner, "红牛", "Red Bull Racing")
 
 
+# ---- 11. M1-2a：明确确认已有待核值 ----
+
+def test_confirm_pending_preference():
+    print("test_confirm_pending_preference")
+    first = pref(ALICE, "红牛", "Red Bull Racing")
+    second = pref(ALICE, "红牛", "Racing Bulls", update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    statuses = {store.get_memory(first.record["id"], ALICE)["status"],
+                store.get_memory(second.record["id"], ALICE)["status"]}
+    check("两条都待核", statuses == {PENDING}, str(statuses))
+    check("待核期间不注入", store.list_injectable(ALICE) == [])
+
+    again_unknown = pref(ALICE, "红牛", "Racing Bulls", update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    check("意图不明重复提交不提升", again_unknown.status == PENDING, again_unknown.reason)
+    check("意图不明重复提交不新增记录", len(store.list_memories(ALICE)) == 2)
+
+    confirmed = pref(ALICE, "红牛", "Racing Bulls", update_intent=guard.UPDATE_INTENT_PERMANENT)
+    check("选中记录转为生效",
+          confirmed.status == ACTIVE and confirmed.record["id"] == second.record["id"], confirmed.reason)
+    check("其余冲突记录被替代", confirmed.superseded == [first.record["id"]], str(confirmed.superseded))
+    check("确认不新增记录", len(store.list_memories(ALICE)) == 2)
+    check("仅选中值可注入", [r["value"] for r in store.list_injectable(ALICE)] == ["Racing Bulls"])
+
+    old = store.get_memory(first.record["id"], ALICE)
+    check("旧记录标记为已替代",
+          old["status"] == SUPERSEDED and old["superseded_by"] == second.record["id"])
+    chosen = store.get_memory(second.record["id"], ALICE)
+    check("选中记录冲突引用已清空", chosen["conflict_with"] == [] and chosen["status"] == ACTIVE)
+
+    repeat = pref(ALICE, "红牛", "Racing Bulls", update_intent=guard.UPDATE_INTENT_PERMANENT)
+    check("重复确认不新增记录", len(store.list_memories(ALICE)) == 2)
+    check("重复确认仍为生效",
+          repeat.status == ACTIVE and repeat.record["id"] == second.record["id"])
+    check("重复确认后可注入仍只有一条",
+          [r["value"] for r in store.list_injectable(ALICE)] == ["Racing Bulls"])
+
+
+def test_confirm_pending_fact():
+    print("test_confirm_pending_fact")
+    old = fact(ALICE, 6, called_at="2026-12-18T10:00:00")
+    pending = fact(ALICE, 8, called_at="2026-12-18T09:00:00")
+    check("证据时间不更新导致待核", pending.status == PENDING, pending.reason)
+    check("待核期间不注入", store.list_injectable(ALICE) == [])
+
+    stale = fact(ALICE, 8, called_at="2026-12-18T09:30:00")
+    check("非权威证据不提升", stale.status == PENDING, stale.reason)
+    check("非权威证据不新增记录", len(store.list_memories(ALICE)) == 2)
+
+    check("不同工具不算权威更新",
+          guard._is_authoritative_update(
+              {"tool": "lookup_team", "called_at": "2026-12-18T12:00:00"},
+              [{"evidence": {"tool": "lookup_race", "called_at": "2026-12-18T10:00:00"}}],
+          ) is False)
+
+    fresh = fact(ALICE, 8, called_at="2026-12-18T13:00:00")
+    check("权威证据提升选中记录",
+          fresh.status == ACTIVE and fresh.record["id"] == pending.record["id"], fresh.reason)
+    check("其余冲突记录被替代", fresh.superseded == [old.record["id"]], str(fresh.superseded))
+    check("提升后不新增记录", len(store.list_memories(ALICE)) == 2)
+    check("仅选中值可注入", [r["value"] for r in store.list_injectable(ALICE)] == ["8"])
+    check("旧记录标记为已替代", store.get_memory(old.record["id"], ALICE)["status"] == SUPERSEDED)
+
+
+def test_confirm_picks_earliest_same_value():
+    print("test_confirm_picks_earliest_same_value")
+    first = pref(ALICE, "红牛", "Red Bull Racing")
+    second = pref(ALICE, "红牛", "Racing Bulls", update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    dup = store.add_memory(
+        ALICE, "红牛", "Racing Bulls", kind=store.KIND_PREFERENCE, status=PENDING, source=USER,
+        attribute="指代", conflict_with=[first.record["id"], second.record["id"]],
+    )
+    confirmed = pref(ALICE, "红牛", "Racing Bulls", update_intent=guard.UPDATE_INTENT_PERMANENT)
+    check("选中最早的同值记录", confirmed.record["id"] == second.record["id"], confirmed.reason)
+    check("其余全部被替代", set(confirmed.superseded) == {first.record["id"], dup["id"]},
+          str(confirmed.superseded))
+    check("只注入选中值", [r["value"] for r in store.list_injectable(ALICE)] == ["Racing Bulls"])
+
+
 TESTS = (
     test_source_gate,
     test_injection_and_attribute,
@@ -414,6 +497,9 @@ TESTS = (
     test_idempotent_and_others,
     test_storage_invariants,
     test_unknown_owner_disables,
+    test_confirm_pending_preference,
+    test_confirm_pending_fact,
+    test_confirm_picks_earliest_same_value,
 )
 
 

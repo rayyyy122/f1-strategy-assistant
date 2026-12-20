@@ -21,6 +21,9 @@
      临时指令 → 仅当次有效，不写入长期记忆；意图不明 → 新旧值均待核。
    - 比赛事实：权威证据明确更新（同一工具、调用时间更新）→ 替代旧值；
      有效证据相互矛盾（不同工具或时间不更新）→ 新旧值均待核。
+   - 同值记录已在待核时（M1-2a）：偏好被明确永久确认、或事实带来对组内每条记录
+     都更新的权威证据，就把选中那条提升为生效、其余冲突记录标记为已替代；
+     重复确认不新增记录。不满足提升条件时保持待核。
    - 待核与已替代的记录都不会被注入。
 
 共享范围：Phase 1 所有记忆按 owner_id 隔离，已核验的比赛事实也不跨用户共享。
@@ -32,6 +35,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from . import fact_fields
 from . import long_term_store as store
 from .long_term_store import (
     ALLOWED_SOURCES,
@@ -209,12 +213,18 @@ def _values_equal(actual, expected) -> bool:
     return _norm(actual) == _norm(expected)
 
 
-def _require_spec(spec, field: str, need_equals: bool = True) -> str | None:
-    if not isinstance(spec, dict) or "path" not in spec:
-        return f"evidence_check.{field} 必须给出 path" + ("与 equals" if need_equals else "")
-    if need_equals and "equals" not in spec:
-        return f"evidence_check.{field} 必须给出 path 与 equals"
-    return None
+def _spec_from(spec: dict) -> str:
+    """核对项取自证据的哪一部分：result（默认）或 params。"""
+    return str(spec.get("from") or "result")
+
+
+def _resolve_spec(evidence: dict, spec: dict):
+    container = evidence.get("params") if _spec_from(spec) == "params" else evidence.get("result")
+    return _resolve_path(container, spec["path"])
+
+
+def _scope_allowed(entry: dict, source: str, path) -> bool:
+    return any(s == source and fact_fields.path_matches(path, (p,)) for s, p in entry["scope"])
 
 
 def verify_fact(
@@ -225,7 +235,11 @@ def verify_fact(
     evidence: dict | None,
     evidence_check: dict | None,
 ) -> str | None:
-    """逐项核对比赛事实的证据：实体、属性、值、适用场次。通过返回 None，否则返回拒绝理由。"""
+    """逐项核对比赛事实的证据：实体、属性、值、适用场次。通过返回 None，否则返回拒绝理由。
+
+    属性必须登记在属性词表里，并且只能使用该属性在该工具下被允许的证据字段——
+    否则「积分为 6」可以拿赛历的 round=6 蒙混过关。
+    """
     if not isinstance(evidence, dict):
         return "比赛事实必须附带工具证据"
     tool = evidence.get("tool")
@@ -250,53 +264,93 @@ def verify_fact(
     if not (attribute or "").strip():
         return "比赛事实必须给出属性（attribute），否则无法核对证据里对应哪个字段"
 
-    result = evidence.get("result")
+    # ---- 属性词表：属性必须登记，且只能用该属性被允许的证据字段 ----
+    entry = fact_fields.tool_entry(tool)
+    if entry is None:
+        reason = fact_fields.UNREGISTERED_TOOLS.get(tool, "该工具尚未登记属性词表")
+        return f"工具 {tool} 不能作为比赛事实依据：{reason}"
+    canonical = fact_fields.resolve_attribute(attribute)
+    if canonical is None:
+        return f"属性「{attribute}」不在属性词表里，无法核对它对应证据的哪个字段"
+    allowed = entry["attributes"].get(canonical)
+    if allowed is None:
+        available = "、".join(sorted(entry["attributes"]))
+        return (
+            f"属性「{attribute}」（规范键 {canonical}）未在工具 {tool} 下登记；"
+            f"该工具可用的属性：{available}"
+        )
+
+    entity_spec = evidence_check["entity"]
+    attribute_spec = evidence_check["attribute"]
+    value_spec = evidence_check["value"]
+    for name, spec, need_equals in (
+        ("entity", entity_spec, True),
+        ("attribute", attribute_spec, False),
+        ("value", value_spec, True),
+    ):
+        if not isinstance(spec, dict) or "path" not in spec:
+            return f"evidence_check.{name} 必须给出 path" + ("与 equals" if need_equals else "")
+        if need_equals and "equals" not in spec:
+            return f"evidence_check.{name} 必须给出 path 与 equals"
+        if _spec_from(spec) != "result":
+            return f"evidence_check.{name} 只能核对证据结果里的字段（from 必须是 result）"
+
+    allowed_text = "、".join(allowed)
+    for label, spec in (("属性", attribute_spec), ("值", value_spec)):
+        if not fact_fields.path_matches(spec["path"], allowed):
+            return (
+                f"属性「{attribute}」在工具 {tool} 下只允许使用证据字段 {allowed_text}，"
+                f"{label}却核对了 {spec['path']!r}"
+            )
+    if not fact_fields.path_matches(entity_spec["path"], entry["entity"]):
+        return (
+            f"工具 {tool} 的实体只能核对证据字段 {'、'.join(entry['entity'])}，"
+            f"收到 {entity_spec['path']!r}"
+        )
 
     # 实体：记录里的实体要与声明一致，证据里也要是同一个实体
-    entity_spec = evidence_check["entity"]
-    problem = _require_spec(entity_spec, "entity")
-    if problem:
-        return problem
     if not _values_equal(entity, entity_spec["equals"]):
         return f"记录的实体与 evidence_check 声明不一致：记录 {entity!r}，声明 {entity_spec['equals']!r}"
-    found, actual = _resolve_path(result, entity_spec["path"])
+    found, actual = _resolve_spec(evidence, entity_spec)
     if not found:
         return f"证据结果里没有实体对应的字段 {entity_spec['path']!r}"
     if not _values_equal(actual, entity_spec["equals"]):
         return f"证据与声明不符（实体）：{entity_spec['path']}={actual!r}，期望 {entity_spec['equals']!r}"
 
     # 属性：指明证据里对应这个属性的字段，该字段必须存在
-    attribute_spec = evidence_check["attribute"]
-    problem = _require_spec(attribute_spec, "attribute", need_equals=False)
-    if problem:
-        return problem
-    found, actual = _resolve_path(result, attribute_spec["path"])
+    found, actual = _resolve_spec(evidence, attribute_spec)
     if not found:
         return f"证据结果里没有属性对应的字段 {attribute_spec['path']!r}"
     if "equals" in attribute_spec and not _values_equal(actual, attribute_spec["equals"]):
         return f"证据与声明不符（属性）：{attribute_spec['path']}={actual!r}，期望 {attribute_spec['equals']!r}"
 
     # 值：必须等于记录的值，且取自属性对应的同一个字段
-    value_spec = evidence_check["value"]
-    problem = _require_spec(value_spec, "value")
-    if problem:
-        return problem
     if not _values_equal(value, value_spec["equals"]):
         return f"记录的值与 evidence_check 声明不一致：记录 {value!r}，声明 {value_spec['equals']!r}"
     if _norm_path(value_spec["path"]) != _norm_path(attribute_spec["path"]):
         return "值的核对字段必须就是属性对应的字段（value.path 要与 attribute.path 相同）"
-    found, actual = _resolve_path(result, value_spec["path"])
+    found, actual = _resolve_spec(evidence, value_spec)
     if not found:
         return f"证据结果里没有值对应的字段 {value_spec['path']!r}"
     if not _values_equal(actual, value_spec["equals"]):
         return f"证据与声明不符（值）：{value_spec['path']}={actual!r}，期望 {value_spec['equals']!r}"
 
-    # 适用场次：记录 scope 的每个维度都要有核对项，声明与证据都要对得上
-    if not scope:
-        return "比赛事实必须声明适用范围（scope，如赛季与轮次），以便核对适用场次"
+    # 适用场次：按工具登记核对；不支持声明范围的工具必须留空
     raw = evidence_check["scope"]
     specs = [raw] if isinstance(raw, dict) else raw
-    if not isinstance(specs, list) or not specs:
+    if not isinstance(specs, list):
+        return "evidence_check.scope 必须是核对项列表"
+
+    if not entry["scope_required"]:
+        if scope:
+            return f"工具 {tool} 的证据不支持声明适用范围，scope 必须为空"
+        if specs:
+            return f"工具 {tool} 的证据不支持声明适用范围，evidence_check.scope 必须为空列表"
+        return None
+
+    if not scope:
+        return "比赛事实必须声明适用范围（scope，如赛季与轮次），以便核对适用场次"
+    if not specs:
         return "evidence_check.scope 必须给出核对项（key / path / equals）"
     by_key: dict[str, dict] = {}
     for spec in specs:
@@ -310,14 +364,18 @@ def verify_fact(
     for key, spec in by_key.items():
         if key not in scope:
             return f"evidence_check.scope 核对了记录里没有的维度 {key!r}"
+        source = _spec_from(spec)
+        if not _scope_allowed(entry, source, spec["path"]):
+            allowed_scope = "、".join(f"{s}:{p}" for s, p in entry["scope"])
+            return f"工具 {tool} 的适用范围只能核对 {allowed_scope}，收到 {key}={source}:{spec['path']}"
         if not _values_equal(scope[key], spec["equals"]):
             return (
                 f"适用范围 {key} 与 evidence_check 声明不一致："
                 f"记录 {scope[key]!r}，声明 {spec['equals']!r}"
             )
-        found, actual = _resolve_path(result, spec["path"])
+        found, actual = _resolve_spec(evidence, spec)
         if not found:
-            return f"证据结果里没有适用场次 {key} 对应的字段 {spec['path']!r}"
+            return f"证据里没有适用场次 {key} 对应的字段 {source}:{spec['path']}"
         if not _values_equal(actual, spec["equals"]):
             return (
                 f"证据与声明不符（适用场次 {key}）："
@@ -347,6 +405,23 @@ def _is_authoritative_update(new_evidence: dict, old_records: list[dict]) -> boo
         if old_at is None or not new_at > old_at:
             return False
     return True
+
+
+def _should_promote(kind: str, update_intent: str, evidence: dict | None,
+                     candidates: list[dict]) -> tuple[bool, str]:
+    """同值记录都在待核时，是否把其中一条提升为生效。
+
+    偏好：用户明确永久修改（update_intent=permanent）。
+    事实：新证据对组内每条记录都构成权威更新（同一工具且调用时间严格更新）——
+    重复提交同一份证据不算，不会因为「再说一遍」就解开矛盾。
+    """
+    if kind == KIND_PREFERENCE:
+        if update_intent == UPDATE_INTENT_PERMANENT:
+            return True, "用户明确确认已有待核值：选中记录转为生效，其余冲突记录标记为已替代"
+        return False, ""
+    if _is_authoritative_update(evidence or {}, candidates):
+        return True, "权威证据明确更新：选中记录转为生效，其余冲突记录标记为已替代"
+    return False, ""
 
 
 def _mark_pending(owner_id, records: list[dict], new_record: dict, moment) -> None:
@@ -449,12 +524,35 @@ def submit_correction(
 
     same = [r for r in candidates if _norm(r["value"]) == value_key]
     if same:
-        target = next((r for r in same if r["status"] == STATUS_ACTIVE), same[0])
-        return Decision(
-            True, target["status"], target["kind"],
-            "已有相同记忆，未重复写入", target,
-            list(target.get("conflict_with") or []),
-        )
+        active_same = [r for r in same if r["status"] == STATUS_ACTIVE]
+        if active_same:
+            # 已有生效的同值记录：幂等，不新增（重复确认也不新增记录）
+            target = active_same[0]
+            return Decision(
+                True, STATUS_ACTIVE, target["kind"],
+                "已有相同记忆，未重复写入", target,
+                list(target.get("conflict_with") or []),
+            )
+
+        # 同值记录都在待核：明确确认（偏好）或权威证据更新（事实）时提升其中一条
+        chosen = same[0]  # 多条同值待核时取最早的一条
+        promote, promote_reason = _should_promote(resolved_kind, update_intent, evidence, candidates)
+        if not promote:
+            return Decision(
+                True, STATUS_PENDING, resolved_kind,
+                "已有相同记忆（待核），未重复写入", chosen,
+                list(chosen.get("conflict_with") or []),
+            )
+
+        try:
+            promoted = store.update_memory(
+                chosen["id"], owner_id, status=STATUS_ACTIVE, conflict_with=[], now=moment,
+            )
+        except ValueError as e:
+            return Decision(False, None, resolved_kind, f"写入被存储层拒绝：{e}")
+        others = [r for r in candidates if r["id"] != chosen["id"]]
+        superseded = _mark_superseded(owner_id, others, promoted, moment)
+        return Decision(True, STATUS_ACTIVE, resolved_kind, promote_reason, promoted, [], superseded)
 
     different = [r for r in candidates if _norm(r["value"]) != value_key]
 
