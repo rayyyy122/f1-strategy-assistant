@@ -223,6 +223,14 @@ async def handle_prompt(
     # 各流程在最终确认赛季/轮次之后再取注入块；开关关闭或归属不明时不会碰存储。
     memory_lookup = _make_memory_lookup(owner_id, prompt, history)
 
+    # 快问、赛道介绍与降级追问也要拿到已确认的场次（M1-3f）：
+    # router 优先，没有再用会话里已确认的比赛；轮次只在赛季一致时才回退，避免跨赛季混用。
+    confirmed = memory.get_confirmed_race() or {}
+    ctx_season = intent.season if intent.season is not None else confirmed.get("season")
+    ctx_round = intent.round
+    if ctx_round is None and confirmed.get("season") == ctx_season:
+        ctx_round = confirmed.get("round")
+
     # ---- 根据 mode 分发 ----
     # 使用 drain helper 在 Agent 执行时同步抽取 event_queue 的流式事件
     try:
@@ -252,7 +260,8 @@ async def handle_prompt(
             if memory.has_analysis():
                 async for event in _drain_with(
                     _run_follow_up(intent, prompt, event_queue, memory,
-                                    memory_lookup=memory_lookup, history=history),
+                                    memory_lookup=memory_lookup, history=history,
+                                    season=ctx_season, round_num=ctx_round),
                     event_queue,
                 ):
                     yield event
@@ -260,7 +269,8 @@ async def handle_prompt(
                 logger.info("follow_up 无结构化分析结果（重启或会话切换），按历史回答并说明限制")
                 async for event in _drain_with(
                     _run_quick(prompt, event_queue, memory, force_tool=False, history=history,
-                               degraded_context=True, memory_lookup=memory_lookup, mode=intent.mode),
+                               degraded_context=True, memory_lookup=memory_lookup, mode=intent.mode,
+                               season=ctx_season, round_num=ctx_round),
                     event_queue,
                 ):
                     yield event
@@ -268,7 +278,8 @@ async def handle_prompt(
         elif intent.mode == "track_info":
             async for event in _drain_with(
                 _run_quick(prompt, event_queue, memory, force_tool=True, history=history,
-                           memory_lookup=memory_lookup, mode=intent.mode),
+                           memory_lookup=memory_lookup, mode=intent.mode,
+                           season=ctx_season, round_num=ctx_round),
                 event_queue,
             ):
                 yield event
@@ -291,7 +302,8 @@ async def handle_prompt(
             # quick_question 或未知 mode：不强制工具
             async for event in _drain_with(
                 _run_quick(prompt, event_queue, memory, force_tool=False, history=history,
-                           memory_lookup=memory_lookup, mode=intent.mode),
+                           memory_lookup=memory_lookup, mode=intent.mode,
+                           season=ctx_season, round_num=ctx_round),
                 event_queue,
             ):
                 yield event
@@ -571,8 +583,11 @@ def _make_memory_lookup(owner_id, prompt, history):
 
     各流程在最终确认赛季/轮次之后调用它；检索或临时指代判断失败都只记警告。
     """
+    from ..memory import override_filter
     from ..memory import retrieval
-    from ..memory.override_filter import filter_overridden
+
+    # 同一请求内、相同输入的判定结果复用，避免 intake 与正式分析重复调用模型（M1-3i）
+    decided: dict[tuple, set[str]] = {}
 
     async def lookup(*, mode, extra_text: str = "", season=None, round_num=None) -> str:
         text = " ".join(str(x) for x in (prompt, extra_text) if x)
@@ -582,7 +597,10 @@ def _make_memory_lookup(owner_id, prompt, history):
         records = result.records
         if records:
             # 当前明确指令优先（M1-3c）：本次说了不同的临时说法，就不注入冲突的长期偏好
-            records = await filter_overridden(prompt, records)
+            key = (prompt, tuple(r.get("id") for r in records))
+            if key not in decided:
+                decided[key] = await override_filter.decide_excluded(prompt, records)
+            records = [r for r in records if r.get("id") not in decided[key]]
         if records or result.notes:
             logger.info(f"长期记忆注入 {len(records)} 条、提示 {len(result.notes)} 条（owner={owner_id}）")
         return retrieval.render_memory_block(
@@ -1182,7 +1200,8 @@ def _parse_pit_window(text: str) -> tuple[int, int] | None:
     return None
 
 
-async def _run_follow_up(intent, prompt, event_queue, memory, *, memory_lookup=None, history=None):
+async def _run_follow_up(intent, prompt, event_queue, memory, *, memory_lookup=None,
+                        history=None, season=None, round_num=None):
     """多轮追问——保留上下文，仅运行 Synthesis。"""
     upstream = memory.working.get_agent_outputs()
     if not upstream:
@@ -1191,12 +1210,14 @@ async def _run_follow_up(intent, prompt, event_queue, memory, *, memory_lookup=N
 
     yield {"type": "agent_start", "agent": "synthesis"}
     synth_agent = AGENT_FACTORIES["synthesis"]()
-    # 追问按已确认的分析对象检索，并沿用历史里的实体（M1-3b）
+    # 追问按已确认的分析对象检索，并沿用历史里的实体（M1-3b）；
+    # 赛季与轮次由 handle_prompt 按「router 优先、没有再用已确认比赛」算好（M1-3f）
     race = memory.get_confirmed_race() or {}
     memory_block = await _memory_block(
         memory_lookup, mode="follow_up",
         extra_text=" ".join(str(x) for x in (race.get("team"), race.get("driver"), race.get("race_name")) if x),
-        season=race.get("season"), round_num=race.get("round"),
+        season=season if season is not None else race.get("season"),
+        round_num=round_num if round_num is not None else race.get("round"),
     )
     synth_context = {
         "task": f"基于之前的分析，回答用户的追问",
@@ -1220,6 +1241,8 @@ async def _run_quick(
     degraded_context: bool = False,
     memory_lookup=None,
     mode: str = "quick_question",
+    season=None,
+    round_num=None,
 ):
     """快速回答——单 Agent。
 
@@ -1260,8 +1283,11 @@ async def _run_quick(
             "只能依据对话历史回答；历史里没有的数据不要编造，"
             "信息不足就直说，并建议用户重新做一次赛前分析。"
         )
-    # 独立快问只用当前这句话匹配实体，不因历史提及而注入无关记忆（M1-3b）
-    memory_block = await _memory_block(memory_lookup, mode=mode)
+    # 独立快问只用当前这句话匹配实体，不因历史提及而注入无关记忆（M1-3b）；
+    # 但要带上已确认的赛季/轮次，否则用户已经说了年份还反过来要求澄清（M1-3f）
+    memory_block = await _memory_block(
+        memory_lookup, mode=mode, season=season, round_num=round_num,
+    )
     context = {"task": task, "prompt": prompt, "history": history or [], "memory_block": memory_block}
     output = await agent.run(context, event_queue, force_first_tool_call=force_tool)
     # 快问答案不写进工作记忆的 agent_outputs：否则会覆盖上一轮赛前分析的上游输出，

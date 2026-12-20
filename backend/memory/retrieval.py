@@ -29,6 +29,9 @@ SKIP_MODES = ("greeting", "off_topic")
 # 只有追问沿用历史里的实体；独立快问不因历史提及而注入无关记忆
 HISTORY_MODES = ("follow_up",)
 
+# 提示里用的范围维度中文名
+_DIM_LABELS = {"season": "赛季", "round": "轮次"}
+
 
 @dataclass
 class RetrievalResult:
@@ -123,13 +126,15 @@ def _split_conflicts(records: list[dict]) -> tuple[list[dict], list[str]]:
     notes: list[str] = []
     for group in groups.values():
         if len({_norm(r.get("value")) for r in group}) > 1:
-            detail = "；".join(
-                f"{scope_text(r.get('scope')) or '未限定范围'}：{r.get('value')}" for r in group
-            )
             attribute = f"的{group[0].get('attribute')}" if group[0].get("attribute") else ""
+            scopes = sorted({scope_text(r.get("scope")) or "未限定范围" for r in group})
+            dims = sorted({str(k) for r in group for k in (r.get("scope") or {})})
+            dim_text = "、".join(_DIM_LABELS.get(d, d) for d in dims) if dims else "适用范围"
+            # 提示只说「哪个实体、哪个属性、需要确认哪种范围」，绝不列出任何冲突值，
+            # 否则等于把 M1-3a 要挡住的值从后门放回上下文（M1-3g）
             notes.append(
-                f"- 「{group[0].get('entity')}」{attribute}在不同适用范围有不同说法（{detail}），"
-                "未注入；请先确认适用范围（赛季/轮次）再继续。"
+                f"- 「{group[0].get('entity')}」{attribute}在多个适用范围下有不同说法"
+                f"（涉及 {'、'.join(scopes)}），未注入；请先确认{dim_text}再继续。"
             )
             continue
         kept.extend(group)
@@ -169,17 +174,23 @@ def retrieve(owner_id, text, *, mode=None, history=None, season=None, round_num=
     matched.sort(key=lambda r: (r.get("created_at") or "", r.get("id") or ""), reverse=True)
     kept, notes = _split_conflicts(matched)
 
-    budget = memory_max_tokens()
-    limit = memory_max_records()
-    chosen: list[dict] = []
-    # 追问提示也要占预算，先计入
-    used = estimate_tokens(_HEADER) + sum(estimate_tokens(n) for n in notes)
-    for record in kept:
-        if len(chosen) >= limit:
-            break
-        cost = estimate_tokens(_line(record))
-        if used + cost > budget:
-            continue
-        used += cost
-        chosen.append(record)
-    return RetrievalResult(records=chosen, notes=notes)
+    return _fit_budget(kept, notes, memory_max_tokens(), memory_max_records())
+
+
+def _fit_budget(records: list[dict], notes: list[str], budget: int, limit: int) -> RetrievalResult:
+    """按最终文本（含标题、换行、证据与提示）卡预算，超了就整条丢弃。
+
+    先丢普通记录（保留追问提示），再丢提示；连标题加一条有效内容都放不下时返回空结果。
+    """
+    records = list(records)[:limit]
+    notes = list(notes)
+    while True:
+        text = render_memory_block(RetrievalResult(records=records, notes=notes))
+        if not text or estimate_tokens(text) <= budget:
+            return RetrievalResult(records=records, notes=notes)
+        if records:
+            records.pop()  # 最旧的先丢（已按写入时间倒序）
+        elif notes:
+            notes.pop()
+        else:
+            return RetrievalResult()

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from backend.agents.base import AgentOutput, BaseAgent
 from backend.harness import orchestrator as orch
+from backend.harness.logger import token_tracker
 from backend.memory import long_term_store as store
 from backend.memory import override_filter
 from backend.memory import retrieval
@@ -88,7 +89,10 @@ class _FakeClient:
         if self.error:
             raise self.error
         message = types.SimpleNamespace(content=self.content)
-        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=message)])
+        return types.SimpleNamespace(
+            choices=[types.SimpleNamespace(message=message)],
+            usage=types.SimpleNamespace(prompt_tokens=321, completion_tokens=12),
+        )
 
 
 # ---- 1. 开关关闭：不读也不写 ----
@@ -165,11 +169,14 @@ def test_scope_conflict_and_validity():
 
     unknown = retrieval.retrieve(ALICE, "红牛是谁", mode="quick_question")
     check("赛季不明且值矛盾时不注入", unknown.records == [], str(unknown.records))
-    check("给出追问提示", len(unknown.notes) == 1 and "请先确认适用范围" in unknown.notes[0],
+    check("给出追问提示", len(unknown.notes) == 1 and "请先确认赛季" in unknown.notes[0],
           str(unknown.notes))
     block = retrieval.render_memory_block(unknown)
-    check("提示写进注入块", "请先确认适用范围" in block, block)
-    check("提示列出两个范围的说法", "2025" in block and "2026" in block, block)
+    check("提示写进注入块", "请先确认赛季" in block, block)
+    check("提示列出涉及的范围", "2025" in block and "2026" in block, block)
+    check("提示点名实体与属性", "「红牛」的指代" in block, block)
+    check("提示不出现任一冲突值",
+          "Racing Bulls" not in block and "Red Bull Racing" not in block, block)
 
     y2026 = retrieval.retrieve(ALICE, "红牛是谁", mode="quick_question", season=2026)
     check("明确赛季后只注入该赛季的值",
@@ -336,7 +343,7 @@ def test_override_filter():
     records = [preference, fact]
     original = override_filter.get_client
 
-    def run_with(content=None, error=None, prompt="这次红牛指 Racing Bulls", recs=records):
+    def run_with(content=None, error=None, prompt="红牛指的是谁？", recs=records):
         client = _FakeClient(content, error)
         override_filter.get_client = lambda: client
         try:
@@ -369,6 +376,21 @@ def test_override_filter():
     kept, client = run_with('{"exclude": [1]}', prompt="   ")
     check("当前没有说话时不调用模型", client.calls == 0 and len(kept) == 2)
 
+    # ---- 规则优先：明确临时指代不需要模型 ----
+    kept, client = run_with('{"exclude": [1]}', prompt="这次红牛指 Racing Bulls")
+    check("规则直接排除冲突偏好", [r["id"] for r in kept] == ["mem_2"], str(kept))
+    check("规则命中时不调用模型", client.calls == 0)
+
+    kept, _ = run_with(error=RuntimeError("超时"), prompt="这次红牛指 Racing Bulls")
+    check("模型不可用时规则排除仍生效", [r["id"] for r in kept] == ["mem_2"], str(kept))
+
+    # ---- token 用量纳入统计 ----
+    before = (token_tracker.total_input, token_tracker.total_output)
+    run_with('{"exclude": []}')
+    after = (token_tracker.total_input, token_tracker.total_output)
+    check("模型调用的 token 计入统计", after[0] > before[0] and after[1] > before[1],
+          f"{before} -> {after}")
+
 
 # ---- 10. 编排器接线 ----
 
@@ -379,11 +401,11 @@ def test_orchestrator_wiring():
     async def fake_route(prompt, history=None, **kwargs):
         return Intent(mode="quick_question")
 
-    async def identity_filter(prompt, records):
-        return records
+    async def identity_decide(prompt, records):
+        return set()
 
-    async def exclude_first(prompt, records):
-        return records[1:]
+    async def exclude_first_decide(prompt, records):
+        return {records[0]["id"]} if records else set()
 
     def run_once(sink: dict, owner_id, prompt="分析红牛的轮胎策略"):
         original = (orch.route_intent, orch.AGENT_FACTORIES)
@@ -398,19 +420,19 @@ def test_orchestrator_wiring():
             orch.route_intent, orch.AGENT_FACTORIES = original
         return (sink.get("contexts") or [{}])[0].get("memory_block", "")
 
-    original_filter = override_filter.filter_overridden
-    override_filter.filter_overridden = identity_filter
+    original_decide = override_filter.decide_excluded
+    override_filter.decide_excluded = identity_decide
     try:
         check("编排器把记忆块传给 Agent", "Red Bull Racing" in run_once({}, ALICE))
         check("别的用户不注入", run_once({}, BOB) == "")
 
-        override_filter.filter_overridden = exclude_first
+        override_filter.decide_excluded = exclude_first_decide
         block = run_once({}, ALICE, prompt="这次红牛指 Racing Bulls")
         check("本次临时指代覆盖长期偏好", "Red Bull Racing" not in block, block)
         check("长期记录未被改写",
               [r["value"] for r in store.list_injectable(ALICE)] == ["Red Bull Racing"])
     finally:
-        override_filter.filter_overridden = original_filter
+        override_filter.decide_excluded = original_decide
 
     original_read = store.list_injectable
 
@@ -483,6 +505,106 @@ def test_refilter_after_final_confirmation():
           str(calls))
 
 
+# ---- 12. 快问、赛道介绍与降级追问拿到已确认场次（M1-3f）----
+
+def test_quick_gets_confirmed_race():
+    print("test_quick_gets_confirmed_race")
+    write_pref(ALICE, "红牛", "Racing Bulls", scope={"season": 2025})
+    write_pref(ALICE, "红牛", "Red Bull Racing", scope={"season": 2026})
+
+    def run_once(sink: dict, memory, route, prompt):
+        original = (orch.route_intent, orch.AGENT_FACTORIES)
+        orch.route_intent = route
+        orch.AGENT_FACTORIES = {"race_context": lambda: _CaptureAgent(sink)}
+        try:
+            async def run():
+                async for _ in orch.handle_prompt(prompt, [], memory, owner_id=ALICE):
+                    pass
+            asyncio.run(run())
+        finally:
+            orch.route_intent, orch.AGENT_FACTORIES = original
+        return (sink.get("contexts") or [{}])[0].get("memory_block", "")
+
+    async def route_with_season(prompt, history=None, **kwargs):
+        return Intent(mode="quick_question", season=2026)
+
+    block = run_once({}, MemoryManager(), route_with_season, "2026 年红牛指谁？")
+    check("快问拿到 router 识别的赛季", "Red Bull Racing" in block, block)
+    check("快问不再要求澄清赛季", "请先确认" not in block, block)
+    check("快问不注入其他赛季的值", "Racing Bulls" not in block, block)
+
+    # router 没给赛季时，用会话里已确认的比赛；轮次只在赛季一致时回退
+    write_pref(ALICE, "轮胎", "中性胎", attribute="默认", scope={"season": 2026, "round": 5})
+    write_pref(ALICE, "轮胎", "硬胎", attribute="默认", scope={"season": 2026, "round": 6})
+
+    async def route_bare(prompt, history=None, **kwargs):
+        return Intent(mode="quick_question")
+
+    memory = MemoryManager()
+    memory.working.intent = {"mode": "pre_race", "season": 2026, "round": 6,
+                             "race_name": "Monaco Grand Prix"}
+    block2 = run_once({}, memory, route_bare, "轮胎用哪种？")
+    check("router 没给赛季时用已确认场次", "硬胎" in block2 and "中性胎" not in block2, block2)
+
+    other_season = MemoryManager()
+    other_season.working.intent = {"mode": "pre_race", "season": 2025, "round": 5}
+    block3 = run_once({}, other_season, route_with_season, "2026 年红牛指谁？")
+    check("赛季不一致时不混用已确认轮次", "Red Bull Racing" in block3, block3)
+
+
+# ---- 13. 预算硬约束（M1-3h）----
+
+def test_budget_hard_cap():
+    print("test_budget_hard_cap")
+    write_pref(ALICE, "红牛", "Racing Bulls", scope={"season": 2025})
+    write_pref(ALICE, "红牛", "Red Bull Racing", scope={"season": 2026})
+    write_pref(ALICE, "轮胎", "中性胎", attribute="默认", scope={"season": 2025})
+    write_pref(ALICE, "轮胎", "硬胎", attribute="默认", scope={"season": 2026})
+    write_pref(ALICE, "车队", "法拉利")
+
+    def fits(result, budget):
+        text = retrieval.render_memory_block(result)
+        return text == "" or retrieval.estimate_tokens(text) <= budget
+
+    os.environ["F1_MEMORY_MAX_TOKENS"] = "40"
+    only_note = retrieval.retrieve(ALICE, "红牛是谁", mode="quick_question")
+    check("仅有提示时也不超预算", fits(only_note, 40),
+          str(retrieval.estimate_tokens(retrieval.render_memory_block(only_note))))
+
+    multi = retrieval.retrieve(ALICE, "红牛和轮胎", mode="quick_question")
+    check("多个冲突组也不超预算", fits(multi, 40),
+          str(retrieval.estimate_tokens(retrieval.render_memory_block(multi))))
+
+    mixed = retrieval.retrieve(ALICE, "红牛、轮胎和车队", mode="quick_question")
+    check("提示与普通记录混合也不超预算", fits(mixed, 40),
+          str(retrieval.estimate_tokens(retrieval.render_memory_block(mixed))))
+
+    os.environ["F1_MEMORY_MAX_TOKENS"] = "3"
+    tiny = retrieval.retrieve(ALICE, "车队", mode="quick_question")
+    check("连标题都放不下时返回空", retrieval.render_memory_block(tiny) == "")
+
+
+# ---- 14. 同一请求内复用相同输入的判定结果（M1-3i）----
+
+def test_decision_cached_within_request():
+    print("test_decision_cached_within_request")
+    write_pref(ALICE, "红牛", "Red Bull Racing")
+    client = _FakeClient('{"exclude": [1]}')
+    original_client = override_filter.get_client
+    override_filter.get_client = lambda: client
+    try:
+        lookup = orch._make_memory_lookup(ALICE, "红牛指的是谁？", [])
+
+        async def run():
+            await lookup(mode="quick_question")
+            await lookup(mode="quick_question")
+
+        asyncio.run(run())
+    finally:
+        override_filter.get_client = original_client
+    check("相同输入的判定只调用一次模型", client.calls == 1, str(client.calls))
+
+
 TESTS = (
     test_switch_off_touches_nothing,
     test_mode_and_history_matching,
@@ -495,6 +617,9 @@ TESTS = (
     test_override_filter,
     test_orchestrator_wiring,
     test_refilter_after_final_confirmation,
+    test_quick_gets_confirmed_race,
+    test_budget_hard_cap,
+    test_decision_cached_within_request,
 )
 
 
