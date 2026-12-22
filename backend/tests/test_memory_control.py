@@ -102,6 +102,7 @@ def test_update_preference():
 
     result = run_update(ALICE, first.record["id"], "Racing Bulls")
     check("更新成功", result.ok and result.action == "update", result.reason)
+    check("按实际状态返回已生效", result.outcome == "effective", result.outcome)
     check("记录了受影响的记录", first.record["id"] in result.affected and result.memory_id != first.record["id"],
           str(result.affected))
     check("新值生效", store.get_memory(result.memory_id, ALICE)["status"] == ACTIVE)
@@ -110,6 +111,8 @@ def test_update_preference():
 
     same = run_update(ALICE, result.memory_id, "Racing Bulls")
     check("值未变化时幂等", same.ok and same.memory_id == result.memory_id, same.reason)
+    check("幂等返回未变化且没有受影响记录",
+          same.outcome == "unchanged" and same.affected == [], f"{same.outcome} {same.affected}")
     check("幂等不影响其他记录", len(user_control.list_for_user(ALICE)) == 2)
 
     stale = run_update(ALICE, first.record["id"], "别的")
@@ -236,7 +239,9 @@ def test_http_endpoints():
         first.record["id"], main.UpdateMemoryRequest(value="Racing Bulls"),
         _=None, client_id=ALICE,
     ))
-    check("更新接口成功", updated["ok"] and updated["action"] == "update", str(updated))
+    check("更新接口成功",
+          updated["ok"] and updated["action"] == "update" and updated["outcome"] == "effective",
+          str(updated))
     new_id = updated["memory_id"]
 
     revoked = asyncio.run(main.revoke_memory(new_id, _=None, client_id=ALICE))
@@ -303,6 +308,76 @@ def test_expiry_timezone_update():
           and len(user_control.list_for_user(ALICE)) == 2)
 
 
+# ---- 10. 按实际状态返回更新结果（M1-4b）----
+
+def test_update_reports_actual_state():
+    print("test_update_reports_actual_state")
+    first = write_fact(ALICE, 6, "2026-12-18T10:00:00")
+    original = fact_verifier.verify
+
+    async def verify_same_time(entity, attribute, value, scope=None):
+        return fact_verifier.VerifiedFact(
+            entity="Monaco Grand Prix", attribute="round", value=8, scope={"season": 2026},
+            evidence=race_evidence(8, "2026-12-18T10:00:00"), evidence_check=race_check(8),
+        ), ""
+
+    async def verify_later(entity, attribute, value, scope=None):
+        return fact_verifier.VerifiedFact(
+            entity="Monaco Grand Prix", attribute="round", value=value, scope={"season": 2026},
+            evidence=race_evidence(value, "2026-12-18T12:00:00"), evidence_check=race_check(value),
+        ), ""
+
+    async def verify_fail(entity, attribute, value, scope=None):
+        return None, "核验未通过：工具返回 6，与说法 9 不符"
+
+    fact_verifier.verify = verify_same_time
+    try:
+        pending = run_update(ALICE, first.record["id"], 8)
+        old = store.get_memory(first.record["id"], ALICE, include_expired=True)
+        new = store.get_memory(pending.memory_id, ALICE, include_expired=True)
+        check("证据相互矛盾时返回待核", pending.ok and pending.outcome == "pending", pending.outcome)
+        check("提示不再说新值已生效",
+              "已生效" not in pending.reason and "待核" in pending.reason, pending.reason)
+        check("新旧记录确实都是待核",
+              old["status"] == PENDING and new["status"] == PENDING,
+              f"{old['status']} {new['status']}")
+        check("受影响记录与数据库一致",
+              pending.affected == [new["id"], old["id"]], str(pending.affected))
+        check("可注入记录为零", injected(ALICE, "Monaco Grand Prix") == [])
+        check("返回的记录是待核状态", pending.record["status"] == PENDING)
+
+        fact_verifier.verify = verify_later
+        confirmed = run_update(ALICE, first.record["id"], 6)
+        check("同一 ID 从待核转为生效",
+              confirmed.ok and confirmed.memory_id == first.record["id"]
+              and confirmed.outcome == "effective",
+              f"{confirmed.memory_id} {confirmed.outcome}")
+        check("状态确实转为生效", store.get_memory(first.record["id"], ALICE)["status"] == ACTIVE)
+        check("另一条标记为已替代",
+              store.get_memory(pending.memory_id, ALICE)["status"] == SUPERSEDED)
+        check("受影响记录含两条",
+              confirmed.affected == [first.record["id"], pending.memory_id], str(confirmed.affected))
+        check("提示说明是确认待核值",
+              "待核" in confirmed.reason and "转为生效" in confirmed.reason, confirmed.reason)
+        check("确认后可以注入", injected(ALICE, "Monaco Grand Prix") == ["6"])
+
+        again = run_update(ALICE, first.record["id"], 6)
+        check("重复确认返回未变化",
+              again.ok and again.outcome == "unchanged" and again.affected == [], again.outcome)
+        check("未变化时不新增记录", len(user_control.list_for_user(ALICE)) == 2)
+
+        fact_verifier.verify = verify_fail
+        rejected = run_update(ALICE, first.record["id"], 9)
+        check("核验失败返回拒绝",
+              not rejected.ok and rejected.outcome == "rejected"
+              and "核验未通过" in rejected.reason, rejected.reason)
+        check("拒绝时记录不变",
+              store.get_memory(first.record["id"], ALICE)["value"] == "6"
+              and len(user_control.list_for_user(ALICE)) == 2)
+    finally:
+        fact_verifier.verify = original
+
+
 TESTS = (
     test_view,
     test_update_preference,
@@ -313,6 +388,7 @@ TESTS = (
     test_http_endpoints,
     test_session_delete_cleans_memories,
     test_expiry_timezone_update,
+    test_update_reports_actual_state,
 )
 
 

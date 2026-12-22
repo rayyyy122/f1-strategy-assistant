@@ -7,6 +7,9 @@
 
 「更新」复用写入校验：偏好按用户明确永久修改处理（新值生效、旧值失效）；
 事实仍需可核验的证据，核验失败则拒绝新值并保留旧值。
+
+更新结果按数据库里的实际状态区分（M1-4b）：已生效 / 待核 / 未变化 / 拒绝，
+`affected` 只列真正发生变化的记录，与数据库和日志一致。
 """
 
 from __future__ import annotations
@@ -24,6 +27,13 @@ from .long_term_store import MemoryDisabledError
 logger = logging.getLogger(__name__)
 
 
+# 更新结果按数据库里的实际状态区分（M1-4b）
+OUTCOME_EFFECTIVE = "effective"     # 新值已生效
+OUTCOME_PENDING = "pending"         # 新旧值待核，暂不注入
+OUTCOME_UNCHANGED = "unchanged"     # 什么都没变
+OUTCOME_REJECTED = "rejected"       # 拒绝，原记录不动
+
+
 @dataclass
 class ControlResult:
     """一次变更操作的结果。"""
@@ -32,16 +42,23 @@ class ControlResult:
     action: str                      # view / update / revoke / cleanup
     reason: str = ""
     memory_id: str | None = None
-    affected: list[str] = field(default_factory=list)   # 受影响的记录 id
+    affected: list[str] = field(default_factory=list)   # 实际发生变化的记录 id
     record: dict | None = None
     not_found: bool = False          # 记录不存在或不属于该用户
+    outcome: str = ""                # update：effective / pending / unchanged / rejected
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
 def _disabled(action: str, memory_id: str | None = None) -> ControlResult:
-    return ControlResult(False, action, "长期记忆开关已关闭（不读也不写）", memory_id=memory_id)
+    return ControlResult(False, action, "长期记忆开关已关闭（不读也不写）",
+                         memory_id=memory_id, outcome=OUTCOME_REJECTED)
+
+
+def _not_found(action: str, memory_id: str) -> ControlResult:
+    return ControlResult(False, action, "未找到这条记忆", memory_id=memory_id,
+                         not_found=True, outcome=OUTCOME_REJECTED)
 
 
 def list_for_user(owner_id: str | None, *, now: datetime | None = None) -> list[dict]:
@@ -68,21 +85,25 @@ async def update(
 
     走写入校验；比赛事实的证据由服务端自己查工具核验，客户端提交的证据一律不采信，
     核验失败时拒绝新值并保留旧值。
+
+    返回的 outcome 按数据库里的实际状态给出（M1-4b），不看「是不是同一条 ID」。
     """
     if not long_term_memory_enabled():
         return _disabled("update", memory_id)
 
     try:
-        target = store.get_memory(memory_id, owner_id, include_expired=True, now=now)
+        before = {r["id"]: r for r in store.list_memories(owner_id, include_expired=True, now=now)}
     except MemoryDisabledError:
-        return ControlResult(False, "update", "未找到这条记忆", memory_id=memory_id, not_found=True)
+        return _not_found("update", memory_id)
+    target = before.get(memory_id)
     if target is None:
-        return ControlResult(False, "update", "未找到这条记忆", memory_id=memory_id, not_found=True)
+        return _not_found("update", memory_id)
     if target["status"] == store.STATUS_REVOKED:
-        return ControlResult(False, "update", "已撤销的记忆不能更新，请重新写入", memory_id=memory_id)
+        return ControlResult(False, "update", "已撤销的记忆不能更新，请重新写入",
+                             memory_id=memory_id, outcome=OUTCOME_REJECTED)
     if target["status"] == store.STATUS_SUPERSEDED:
         return ControlResult(False, "update", "这条记忆已被替代，请更新当前生效的那条",
-                             memory_id=memory_id)
+                             memory_id=memory_id, outcome=OUTCOME_REJECTED)
 
     evidence = evidence_check = None
     entity, attribute = target["entity"], target["attribute"]
@@ -91,7 +112,7 @@ async def update(
         verified, reason = await fact_verifier.verify(entity, attribute, value, wanted_scope)
         if verified is None:
             return ControlResult(False, "update", f"事实核验未通过：{reason}",
-                                 memory_id=memory_id)
+                                 memory_id=memory_id, outcome=OUTCOME_REJECTED)
         entity, attribute, value = verified.entity, verified.attribute, verified.value
         wanted_scope = verified.scope
         evidence, evidence_check = verified.evidence, verified.evidence_check
@@ -113,18 +134,50 @@ async def update(
         now=now,
     )
     if decision.rejected:
-        return ControlResult(False, "update", decision.reason, memory_id=memory_id)
+        return ControlResult(False, "update", decision.reason, memory_id=memory_id,
+                             outcome=OUTCOME_REJECTED)
 
+    return _result_from_state(owner_id, memory_id, decision, before, now=now)
+
+
+def _result_from_state(owner_id, memory_id, decision, before: dict, *,
+                       now: datetime | None = None) -> ControlResult:
+    """按数据库里的实际变化给出更新结果（M1-4b）。
+
+    不看「是不是同一条 ID」：同一 ID 从待核转为生效也是一次有效更新；新记录待核时
+    不能说「新值已生效」。affected 只列真正发生变化的记录，与数据库一致。
+    """
+    after = {r["id"]: r for r in store.list_memories(owner_id, include_expired=True, now=now)}
+    changed = [i for i, record in after.items() if before.get(i) != record]
     new_id = decision.record["id"] if decision.record else None
-    if new_id == memory_id:
-        result = ControlResult(True, "update", "值未变化，无需更新", memory_id=memory_id,
-                               affected=[memory_id], record=decision.record)
+    record = after.get(new_id) if new_id else None
+    affected = ([new_id] if new_id in changed else []) + [i for i in changed if i != new_id]
+
+    if not changed or record is None:
+        outcome = OUTCOME_UNCHANGED
+        reason = ("值未变化，仍待核" if record and record["status"] == store.STATUS_PENDING
+                  else "值未变化，无需更新")
+    elif record["status"] == store.STATUS_ACTIVE:
+        outcome = OUTCOME_EFFECTIVE
+        old = after.get(memory_id)
+        if new_id == memory_id:
+            reason = "已确认待核值：这条记忆转为生效"
+            if decision.superseded:
+                reason += "，其余冲突记录已标记为已替代"
+        elif old is not None and old["status"] == store.STATUS_SUPERSEDED:
+            reason = "新值已生效，旧值失效"
+        else:
+            reason = "新值已生效"
     else:
-        affected = [new_id] if new_id else []
-        affected += list(decision.superseded)
-        result = ControlResult(True, "update", "新值已生效，旧值失效", memory_id=new_id,
-                               affected=affected, record=decision.record)
-    logger.info(f"长期记忆更新 owner={owner_id} {memory_id} -> {result.affected}：{result.reason}")
+        outcome = OUTCOME_PENDING
+        reason = decision.reason
+
+    result = ControlResult(True, "update", reason, memory_id=new_id, affected=affected,
+                           record=record, outcome=outcome)
+    logger.info(
+        f"长期记忆更新 owner={owner_id} {memory_id} -> {result.memory_id} "
+        f"outcome={result.outcome} affected={result.affected}：{result.reason}"
+    )
     return result
 
 
