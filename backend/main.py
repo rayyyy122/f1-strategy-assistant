@@ -92,7 +92,7 @@ class FeedbackRequest(BaseModel):
 
 
 class UpdateMemoryRequest(BaseModel):
-    value: str
+    value: str | None = None
     scope: dict | None = None
     expires_at: str | None = None
     utterance: str | None = None
@@ -199,12 +199,27 @@ async def update_memory(
     _: None = Depends(require_api_key),
     client_id: str | None = Depends(get_client_id),
 ):
-    """更新一条记忆：新值生效、旧值失效。"""
+    """更新一条记忆。value、scope、expires_at 至少给出一项，没给的表示不改。
+
+    显式传 null：scope 表示清空适用范围，expires_at 表示清除有效期；value 不能为 null。
+    """
     from .memory import user_control
+
+    fields = request.model_fields_set
+    if not fields & {"value", "scope", "expires_at"}:
+        raise HTTPException(status_code=400, detail="至少给出 value、scope 或 expires_at 之一")
+    if "value" in fields and request.value is None:
+        raise HTTPException(status_code=400, detail="value 不能为空；不改值时请不要提交该字段")
+    scope = request.scope if "scope" in fields else None
+    if "scope" in fields and scope is None:
+        scope = {}
+    expires_at = request.expires_at if "expires_at" in fields else None
+    if "expires_at" in fields and not (expires_at or "").strip():
+        expires_at = ""
 
     result = await user_control.update(
         client_id, memory_id, request.value,
-        scope=request.scope, expires_at=request.expires_at,
+        scope=scope, expires_at=expires_at,
         utterance=request.utterance,
     )
     if not result.ok:

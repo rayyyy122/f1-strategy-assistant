@@ -318,6 +318,139 @@ def test_expiry_timezone_update():
           and len(user_control.list_for_user(ALICE)) == 2)
 
 
+# ---- 12. 仅更新有效期（M1-4d）----
+
+def test_update_expiry_only():
+    print("test_update_expiry_only")
+    first = write_pref(ALICE, "红牛", "Red Bull Racing")
+
+    added = run_update(ALICE, first.record["id"], None, expires_at="2030-01-01T00:00:00")
+    check("可以只新增有效期",
+          added.ok and added.outcome == "metadata_updated", f"{added.outcome} {added.reason}")
+    check("仍是同一条记录且没有新增",
+          added.memory_id == first.record["id"] and len(user_control.list_for_user(ALICE)) == 1)
+    check("有效期已持久化",
+          store.get_memory(first.record["id"], ALICE)["expires_at"] == "2030-01-01T00:00:00")
+    check("提示说明是新增", "新增" in added.reason, added.reason)
+
+    extended = run_update(ALICE, first.record["id"], None, expires_at="2031-01-01T00:00:00")
+    check("可以延长有效期",
+          extended.outcome == "metadata_updated" and "延长" in extended.reason, extended.reason)
+    check("延长后仍是同一条记录",
+          store.get_memory(first.record["id"], ALICE)["expires_at"] == "2031-01-01T00:00:00")
+
+    shortened = run_update(ALICE, first.record["id"], None, expires_at="2030-06-01T00:00:00")
+    check("可以缩短有效期",
+          shortened.outcome == "metadata_updated" and "缩短" in shortened.reason, shortened.reason)
+
+    expired = run_update(ALICE, first.record["id"], None, expires_at="2020-01-01T00:00:00")
+    check("检索按新时间判断过期",
+          expired.outcome == "metadata_updated" and injected(ALICE, "红牛") == [])
+    listed = {r["id"]: r for r in user_control.list_for_user(ALICE)}
+    check("过期记录仍可在管理列表里看到",
+          listed[first.record["id"]]["expired"] is True, str(listed))
+
+    cleared = run_update(ALICE, first.record["id"], None, expires_at="")
+    check("可以清除有效期",
+          cleared.outcome == "metadata_updated" and "清除" in cleared.reason, cleared.reason)
+    check("清除后重新可注入",
+          store.get_memory(first.record["id"], ALICE)["expires_at"] is None
+          and injected(ALICE, "红牛") == ["Red Bull Racing"])
+
+    nothing = run_update(ALICE, first.record["id"], None)
+    check("什么都没改时幂等",
+          nothing.ok and nothing.outcome == "unchanged" and nothing.affected == [], nothing.outcome)
+    same = run_update(ALICE, first.record["id"], "Red Bull Racing", expires_at="")
+    check("值与有效期都没变时幂等",
+          same.outcome == "unchanged" and same.affected == [], same.outcome)
+    check("幂等不新增记录", len(user_control.list_for_user(ALICE)) == 1)
+
+    rejected = run_update(ALICE, first.record["id"], None, expires_at="明天")
+    check("非法有效期在提交前被拒",
+          not rejected.ok and rejected.outcome == "rejected" and "ISO" in rejected.reason,
+          rejected.reason)
+    check("拒绝后原记录仍可用",
+          store.get_memory(first.record["id"], ALICE)["expires_at"] is None
+          and injected(ALICE, "红牛") == ["Red Bull Racing"])
+
+
+def test_update_expiry_only_on_pending():
+    print("test_update_expiry_only_on_pending")
+    active = write_pref(ALICE, "红牛", "Red Bull Racing")
+    pending = write_pref(ALICE, "红牛", "Racing Bulls", update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    check("两条都待核",
+          store.get_memory(active.record["id"], ALICE)["status"] == PENDING
+          and store.get_memory(pending.record["id"], ALICE)["status"] == PENDING)
+
+    result = run_update(ALICE, pending.record["id"], None, expires_at="2030-01-01T00:00:00")
+    check("待核记录可以只改有效期",
+          result.ok and result.outcome == "metadata_updated", f"{result.outcome} {result.reason}")
+    after = store.get_memory(pending.record["id"], ALICE)
+    check("有效期已持久化且仍待核",
+          after["expires_at"] == "2030-01-01T00:00:00" and after["status"] == PENDING, str(after))
+    check("没有顺带确认任何一条",
+          store.get_memory(active.record["id"], ALICE)["status"] == PENDING)
+    check("不新增记录", len(user_control.list_for_user(ALICE)) == 2)
+
+
+def test_update_expiry_only_skips_fact_verification():
+    print("test_update_expiry_only_skips_fact_verification")
+    fact = write_fact(ALICE, 6)
+    original = fact_verifier.verify
+
+    async def verify_never(*args, **kwargs):
+        raise AssertionError("只改有效期时不应重新核验事实")
+
+    fact_verifier.verify = verify_never
+    try:
+        result = run_update(ALICE, fact.record["id"], None, expires_at="2030-01-01T00:00:00")
+        check("事实只改有效期不重新核验",
+              result.ok and result.outcome == "metadata_updated", result.reason)
+        check("有效期已持久化",
+              store.get_memory(fact.record["id"], ALICE)["expires_at"] == "2030-01-01T00:00:00")
+    finally:
+        fact_verifier.verify = original
+
+
+def test_http_update_expiry_only():
+    print("test_http_update_expiry_only")
+    import backend.main as main
+
+    first = write_pref(ALICE, "红牛", "Red Bull Racing")
+
+    only_expiry = asyncio.run(main.update_memory(
+        first.record["id"], main.UpdateMemoryRequest(expires_at="2030-01-01T00:00:00"),
+        _=None, client_id=ALICE,
+    ))
+    check("只给有效期可以更新",
+          only_expiry["ok"] and only_expiry["outcome"] == "metadata_updated", str(only_expiry))
+    check("有效期已持久化",
+          store.get_memory(first.record["id"], ALICE)["expires_at"] == "2030-01-01T00:00:00")
+
+    cleared = asyncio.run(main.update_memory(
+        first.record["id"], main.UpdateMemoryRequest(expires_at=None), _=None, client_id=ALICE,
+    ))
+    check("显式 null 清除有效期",
+          cleared["ok"] and store.get_memory(first.record["id"], ALICE)["expires_at"] is None,
+          str(cleared))
+
+    for label, payload, expected in (
+        ("什么都不给", {}, "至少"),
+        ("value 显式 null", {"value": None}, "value"),
+        ("非法有效期", {"expires_at": "明天"}, "ISO"),
+    ):
+        try:
+            asyncio.run(main.update_memory(
+                first.record["id"], main.UpdateMemoryRequest(**payload), _=None, client_id=ALICE,
+            ))
+            check(f"{label}返回 400", False, "没有抛 HTTPException")
+        except HTTPException as e:
+            check(f"{label}返回 400", e.status_code == 400 and expected in str(e.detail),
+                  str(e.detail))
+    check("被拒的请求没有改动记录",
+          store.get_memory(first.record["id"], ALICE)["expires_at"] is None)
+
+
 # ---- 11. 关闭开关后仍履行会话删除（M1-4c）----
 
 def _session_with_memories(title="会话 A"):
@@ -549,6 +682,10 @@ TESTS = (
     test_delete_session_queues_cleanup_and_retries_before_retrieval,
     test_delete_session_keeps_session_when_cleanup_fails,
     test_cleanup_removes_dangling_references,
+    test_update_expiry_only,
+    test_update_expiry_only_on_pending,
+    test_update_expiry_only_skips_fact_verification,
+    test_http_update_expiry_only,
 )
 
 

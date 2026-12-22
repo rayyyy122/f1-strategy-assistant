@@ -6,10 +6,11 @@
 - 每次变更都返回结构化结果（做了什么、影响哪些记录、原因），并写日志。
 
 「更新」复用写入校验：偏好按用户明确永久修改处理（新值生效、旧值失效）；
-事实仍需可核验的证据，核验失败则拒绝新值并保留旧值。
+事实仍需可核验的证据，核验失败则拒绝新值并保留旧值。值与适用范围都没变时只改
+有效期，不进写入校验（M1-4d）。
 
 更新结果按数据库里的实际状态区分（M1-4b）：已生效 / 待核 / 未变化 / 拒绝，
-`affected` 只列真正发生变化的记录，与数据库和日志一致。
+另有「仅有效期更新」；`affected` 只列真正发生变化的记录，与数据库和日志一致。
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ OUTCOME_EFFECTIVE = "effective"     # 新值已生效
 OUTCOME_PENDING = "pending"         # 新旧值待核，暂不注入
 OUTCOME_UNCHANGED = "unchanged"     # 什么都没变
 OUTCOME_REJECTED = "rejected"       # 拒绝，原记录不动
+OUTCOME_METADATA = "metadata_updated"  # 只改了有效期，值与适用范围不变（M1-4d）
 
 
 @dataclass
@@ -59,6 +61,36 @@ def _disabled(action: str, memory_id: str | None = None) -> ControlResult:
 def _not_found(action: str, memory_id: str) -> ControlResult:
     return ControlResult(False, action, "未找到这条记忆", memory_id=memory_id,
                          not_found=True, outcome=OUTCOME_REJECTED)
+
+
+def _norm(text) -> str:
+    return " ".join(str(text or "").split()).casefold()
+
+
+def _scope_key(scope) -> tuple:
+    return tuple(sorted((str(k).strip(), str(v).strip()) for k, v in (scope or {}).items()))
+
+
+def _same_expiry(a, b) -> bool:
+    """两个有效期是否同一时刻（都为空算相同）。"""
+    a_text = (a or "").strip() or None
+    b_text = (b or "").strip() or None
+    if a_text is None or b_text is None:
+        return a_text == b_text
+    a_dt, b_dt = store.parse_instant(a_text), store.parse_instant(b_text)
+    if a_dt is None or b_dt is None:
+        return a_text == b_text
+    return a_dt == b_dt
+
+
+def _expiry_action(old, new) -> str:
+    """有效期是新增、延长、缩短还是清除。"""
+    old_dt, new_dt = store.parse_instant(old), store.parse_instant(new)
+    if old_dt is None:
+        return "新增"
+    if new_dt is None:
+        return "清除"
+    return "延长" if new_dt > old_dt else "缩短"
 
 
 def list_for_user(owner_id: str | None, *, now: datetime | None = None) -> list[dict]:
@@ -97,22 +129,35 @@ def cleanup_status(owner_id: str | None) -> dict:
 async def update(
     owner_id: str | None,
     memory_id: str,
-    value: str,
+    value: str | None = None,
     *,
     scope: dict | None = None,
     expires_at: str | None = None,
     utterance: str | None = None,
     now: datetime | None = None,
 ) -> ControlResult:
-    """更新：用户明确永久修改一条记忆，新值生效、旧值失效。
+    """更新一条记忆。
 
-    走写入校验；比赛事实的证据由服务端自己查工具核验，客户端提交的证据一律不采信，
-    核验失败时拒绝新值并保留旧值。
+    value、scope、expires_at 为 None 表示不改；expires_at 传空串表示清除有效期。
+    值或适用范围变了就走写入校验（偏好按用户明确永久修改处理，事实由服务端核验，
+    核验失败则拒绝新值并保留旧值）；都没变时只改有效期，不进写入校验，也不会
+    顺带确认待核记录（M1-4d）。
 
     返回的 outcome 按数据库里的实际状态给出（M1-4b），不看「是不是同一条 ID」。
     """
     if not long_term_memory_enabled():
         return _disabled("update", memory_id)
+    if expires_at is not None:
+        # 无效时间在提交前拒绝：不调工具、不写库，原记录与其他记忆照常可用
+        try:
+            store.validate_expires_at(expires_at)
+        except ValueError as e:
+            return ControlResult(False, "update", str(e), memory_id=memory_id,
+                                 outcome=OUTCOME_REJECTED)
+        expires_at = expires_at.strip()
+    if scope is not None and not isinstance(scope, dict):
+        return ControlResult(False, "update", "适用范围必须是对象", memory_id=memory_id,
+                             outcome=OUTCOME_REJECTED)
 
     try:
         before = {r["id"]: r for r in store.list_memories(owner_id, include_expired=True, now=now)}
@@ -128,15 +173,26 @@ async def update(
         return ControlResult(False, "update", "这条记忆已被替代，请更新当前生效的那条",
                              memory_id=memory_id, outcome=OUTCOME_REJECTED)
 
+    wanted_value = target["value"] if value is None else value
+    wanted_scope = dict(target.get("scope") or {}) if scope is None else dict(scope)
+    wanted_expires = target.get("expires_at") if expires_at is None else (expires_at or None)
+    content_changed = (
+        _norm(wanted_value) != _norm(target["value"])
+        or _scope_key(wanted_scope) != _scope_key(target.get("scope"))
+    )
+
+    # 值与适用范围都没变：只处理有效期。待核记录只有明确给出值时才走写入校验（确认）。
+    if not content_changed and (value is None or target["status"] == store.STATUS_ACTIVE):
+        return _update_expiry_only(owner_id, memory_id, target, expires_at, now=now)
+
     evidence = evidence_check = None
     entity, attribute = target["entity"], target["attribute"]
-    wanted_scope = scope if scope is not None else (target.get("scope") or {})
     if target["kind"] == store.KIND_FACT:
-        verified, reason = await fact_verifier.verify(entity, attribute, value, wanted_scope)
+        verified, reason = await fact_verifier.verify(entity, attribute, wanted_value, wanted_scope)
         if verified is None:
             return ControlResult(False, "update", f"事实核验未通过：{reason}",
                                  memory_id=memory_id, outcome=OUTCOME_REJECTED)
-        entity, attribute, value = verified.entity, verified.attribute, verified.value
+        entity, attribute, wanted_value = verified.entity, verified.attribute, verified.value
         wanted_scope = verified.scope
         evidence, evidence_check = verified.evidence, verified.evidence_check
 
@@ -144,8 +200,8 @@ async def update(
         owner_id,
         entity,
         attribute,
-        value,
-        utterance or f"用户更新：{target['entity']} 的 {target['attribute']} 改为 {value}",
+        wanted_value,
+        utterance or f"用户更新：{target['entity']} 的 {target['attribute']} 改为 {wanted_value}",
         source=store.SOURCE_USER_EXPLICIT,
         kind=target["kind"],
         scope=wanted_scope,
@@ -153,17 +209,44 @@ async def update(
         evidence=evidence,
         evidence_check=evidence_check,
         source_session_id=target.get("source_session_id"),
-        expires_at=expires_at if expires_at is not None else target.get("expires_at"),
+        expires_at=wanted_expires,
         now=now,
     )
     if decision.rejected:
         return ControlResult(False, "update", decision.reason, memory_id=memory_id,
                              outcome=OUTCOME_REJECTED)
 
-    return _result_from_state(owner_id, memory_id, decision, before, now=now)
+    # 写入校验命中已有记录时不会带上有效期：按请求补上
+    new_id = decision.record["id"] if decision.record else None
+    if (new_id and expires_at is not None
+            and not _same_expiry(decision.record.get("expires_at"), wanted_expires)):
+        store.update_memory(new_id, owner_id, expires_at=expires_at, now=now)
+
+    return _result_from_state(owner_id, memory_id, decision, before,
+                              content_changed=content_changed, now=now)
+
+
+def _update_expiry_only(owner_id, memory_id, target, expires_at, *,
+                        now: datetime | None = None) -> ControlResult:
+    """值与适用范围都没变：只处理有效期（M1-4d）。"""
+    if _same_expiry(target.get("expires_at"), expires_at):
+        result = ControlResult(True, "update", "值、适用范围与有效期均未变化，无需更新",
+                               memory_id=memory_id, record=target, outcome=OUTCOME_UNCHANGED)
+    else:
+        action = _expiry_action(target.get("expires_at"), expires_at)
+        updated = store.update_memory(memory_id, owner_id, expires_at=expires_at, now=now)
+        result = ControlResult(True, "update", f"有效期已{action}，值与适用范围不变",
+                               memory_id=memory_id, affected=[memory_id], record=updated,
+                               outcome=OUTCOME_METADATA)
+    logger.info(
+        f"长期记忆更新 owner={owner_id} {memory_id} -> {result.memory_id} "
+        f"outcome={result.outcome} affected={result.affected}：{result.reason}"
+    )
+    return result
 
 
 def _result_from_state(owner_id, memory_id, decision, before: dict, *,
+                       content_changed: bool = True,
                        now: datetime | None = None) -> ControlResult:
     """按数据库里的实际变化给出更新结果（M1-4b）。
 
@@ -180,6 +263,11 @@ def _result_from_state(owner_id, memory_id, decision, before: dict, *,
         outcome = OUTCOME_UNCHANGED
         reason = ("值未变化，仍待核" if record and record["status"] == store.STATUS_PENDING
                   else "值未变化，无需更新")
+    elif not content_changed and before.get(new_id, {}).get("status") == record["status"]:
+        # 值与适用范围都没变、状态也没变：只是有效期跟着请求改了
+        outcome = OUTCOME_METADATA
+        action = _expiry_action(before[new_id].get("expires_at"), record.get("expires_at"))
+        reason = f"有效期已{action}，值与适用范围不变"
     elif record["status"] == store.STATUS_ACTIVE:
         outcome = OUTCOME_EFFECTIVE
         old = after.get(memory_id)
