@@ -6,7 +6,7 @@
 
 import sys
 import tempfile
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from backend.memory import long_term_store as store
@@ -201,6 +201,70 @@ def test_persistence_and_entity_filter():
     check("不存在的实体返回空", store.list_memories(ALICE, entity="不存在") == [])
 
 
+# ---- 9. 有效期的时区处理（M1-4a）----
+
+def test_expiry_timezones():
+    print("test_expiry_timezones")
+    utc_now = datetime(2030, 1, 1, 0, 30, tzinfo=timezone.utc)
+
+    # 同一时刻的三种写法：Z、带偏移量、跨日的负偏移量
+    same_instant = (
+        "2030-01-01T00:00:00Z",
+        "2030-01-01T08:00:00+08:00",
+        "2029-12-31T19:00:00-05:00",
+    )
+    records = [
+        add(ALICE, f"说法{i}", f"值{i}", expires_at=text, now=utc_now)
+        for i, text in enumerate(same_instant)
+    ]
+    check("带时区的记录写入后可读",
+          [r["expires_at"] for r in records] == list(same_instant), str(records))
+    check("同一时刻在 00:30Z 之后都已过期",
+          all(r["expired"] for r in records), str([r["expired"] for r in records]))
+    earlier = utc_now - timedelta(hours=1)
+    check("同一时刻在 23:30Z 之前都未过期",
+          all(store.get_memory(r["id"], ALICE, include_expired=True, now=earlier)["expired"] is False
+              for r in records))
+    check("过期记录不进入可注入列表", store.list_injectable(ALICE, now=utc_now) == [])
+
+    # 历史无时区记录与带时区记录混存：列表可读，各按口径判定
+    add(ALICE, "旧说法", "旧值", expires_at="2020-01-01T00:00:00", now=utc_now)
+    future = add(ALICE, "新说法", "新值", expires_at="2031-01-01T00:00:00Z", now=utc_now)
+    everything = store.list_memories(ALICE, include_expired=True, now=utc_now)
+    check("旧格式与带时区混存时列表可读", len(everything) == 5, str(len(everything)))
+    check("只有未过期的记录可注入",
+          {r["id"] for r in store.list_injectable(ALICE, now=utc_now)} == {future["id"]})
+
+    # 无时区按本地时间解释：与「同一本地时刻的带时区写法」判定一致
+    local_now = datetime(2030, 1, 1, 0, 30)
+    local_expiry = datetime(2030, 1, 1, 0, 0)
+    naive = add(ALICE, "无时区", "值", expires_at=local_expiry.isoformat(), now=local_now)
+    aware = add(ALICE, "同一本地时刻", "值",
+                expires_at=local_expiry.astimezone(timezone.utc).isoformat(), now=local_now)
+    for label, moment, expected in (
+        ("之后", local_now, True),
+        ("之前", local_now - timedelta(hours=1), False),
+    ):
+        a = store.get_memory(naive["id"], ALICE, include_expired=True, now=moment)["expired"]
+        b = store.get_memory(aware["id"], ALICE, include_expired=True, now=moment)["expired"]
+        check(f"无时区与等价带时区写法在{label}判定一致",
+              a is expected and b is expected, f"{a} {b}")
+
+    # 非法时间在提交前拒绝：不写库，原记录与其他记忆仍可用
+    count = len(store.list_memories(ALICE, include_expired=True, now=utc_now))
+    expect_value_error("非法有效期在写入前被拒",
+                       add, ALICE, "红牛", "值", None, "2030-13-45T99:00:00")
+    expect_value_error("偏移量越界同样被拒",
+                       add, ALICE, "红牛", "值", None, "2030-01-01T00:00:00+25:00")
+    expect_value_error("更新时非法有效期被拒",
+                       store.update_memory, future["id"], ALICE, expires_at="明天")
+    check("拒绝后没有新增记录",
+          len(store.list_memories(ALICE, include_expired=True, now=utc_now)) == count)
+    check("原记录仍可读",
+          store.get_memory(future["id"], ALICE, include_expired=True, now=utc_now)["expires_at"]
+          == "2031-01-01T00:00:00Z")
+
+
 TESTS = (
     test_write_and_read,
     test_ownership_isolation,
@@ -210,6 +274,7 @@ TESTS = (
     test_delete,
     test_validation,
     test_persistence_and_entity_filter,
+    test_expiry_timezones,
 )
 
 

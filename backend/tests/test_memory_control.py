@@ -281,6 +281,28 @@ def test_session_delete_cleans_memories():
             session_store.SESSIONS_DIR = original_dir
 
 
+# ---- 9. 带时区的有效期（M1-4a）----
+
+def test_expiry_timezone_update():
+    print("test_expiry_timezone_update")
+    first = write_pref(ALICE, "红牛", "Red Bull Racing")
+
+    result = run_update(ALICE, first.record["id"], "Racing Bulls", expires_at="2030-01-01T00:00:00Z")
+    check("带时区的有效期可以更新", result.ok, result.reason)
+
+    mine = {r["id"]: r for r in user_control.list_for_user(ALICE)}
+    check("更新后列表仍可读", len(mine) == 2, str(mine))
+    check("有效期原样保存", mine[result.memory_id]["expires_at"] == "2030-01-01T00:00:00Z")
+    check("未过期", mine[result.memory_id]["expired"] is False)
+    check("仍可检索", injected(ALICE, "红牛") == ["Racing Bulls"], str(injected(ALICE, "红牛")))
+
+    rejected = run_update(ALICE, result.memory_id, "别的", expires_at="2030-13-45")
+    check("非法有效期在提交前被拒", not rejected.ok and "ISO" in rejected.reason, rejected.reason)
+    check("拒绝后原记录仍可用",
+          store.get_memory(result.memory_id, ALICE)["value"] == "Racing Bulls"
+          and len(user_control.list_for_user(ALICE)) == 2)
+
+
 TESTS = (
     test_view,
     test_update_preference,
@@ -290,6 +312,7 @@ TESTS = (
     test_switch_off,
     test_http_endpoints,
     test_session_delete_cleans_memories,
+    test_expiry_timezone_update,
 )
 
 

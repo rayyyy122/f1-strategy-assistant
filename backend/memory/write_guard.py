@@ -170,10 +170,8 @@ def canonical_attribute(kind: str, attribute) -> str:
 
 
 def _parse_ts(value) -> datetime | None:
-    try:
-        return datetime.fromisoformat(str(value).strip())
-    except (TypeError, ValueError):
-        return None
+    """证据的调用时间统一成 UTC 再比较（M1-4a），避免带时区与不带时区的值混比。"""
+    return store.parse_instant(value)
 
 
 def check_source(source: str) -> str | None:

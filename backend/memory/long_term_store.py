@@ -15,6 +15,8 @@ M1-1：存储与隔离。M1-2：种类（个人偏好 / 比赛事实）、状态
   不设「匿名共享桶」，避免把不同人的纠正混在一起。
 - 读、改、删一律按 (id, owner_id) 过滤；归属不符等同于不存在，不泄露存在性。
 - 每条记录写入时间与有效期；过期记录默认不返回，也不物理删除（清理留到 M1-4）。
+- 时间比较统一口径（M1-4a）：带时区的值按自带时区换算成 UTC，无时区的值按服务器
+  本地时间解释；非法时间在提交前拒绝。
 - 存储层拒绝非「用户明确纠正」的来源，也拒绝没有工具证据的比赛事实，
   避免以后有人绕过 write_guard 直接写库。
 """
@@ -25,7 +27,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ..config import DATABASE_PATH
@@ -124,6 +126,33 @@ def _parse_iso(value: str | None, field: str) -> datetime | None:
         raise ValueError(f"{field} 不是合法的 ISO 时间：{value}") from e
 
 
+def to_utc(value: datetime) -> datetime:
+    """把任意时间统一成带时区的 UTC，只用于比较（M1-4a）。
+
+    无时区的值按服务器本地时间解释：created_at、updated_at 与默认 now 都来自
+    datetime.now()，历史记录里的 expires_at 也是按同一口径写的。带时区的值
+    （Z 或偏移量）按其自带时区换算。同一时刻的各种写法因此判定一致。
+    """
+    if value.tzinfo is None or value.utcoffset() is None:
+        value = value.astimezone()
+    return value.astimezone(timezone.utc)
+
+
+def parse_instant(value) -> datetime | None:
+    """解析 ISO 时间并统一成 UTC；空值或非法值返回 None。"""
+    if value is None or str(value).strip() == "":
+        return None
+    try:
+        return to_utc(datetime.fromisoformat(str(value).strip()))
+    except (TypeError, ValueError):
+        return None
+
+
+def validate_expires_at(value: str | None) -> None:
+    """提交前校验有效期：非法时间直接拒绝，不碰数据库。"""
+    _parse_iso(value, "expires_at")
+
+
 def _require_choice(value: str, allowed: tuple[str, ...], field: str) -> str:
     if value not in allowed:
         raise ValueError(f"{field} 必须是 {allowed} 之一，收到 {value!r}")
@@ -173,7 +202,7 @@ def _row_to_dict(row: sqlite3.Row, now: datetime) -> dict:
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "expires_at": row["expires_at"],
-        "expired": bool(expires_at and expires_at <= now),
+        "expired": bool(expires_at and to_utc(expires_at) <= to_utc(now)),
     }
 
 
