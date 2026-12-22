@@ -52,6 +52,11 @@ STATUSES = (STATUS_ACTIVE, STATUS_PENDING, STATUS_SUPERSEDED, STATUS_REVOKED)
 SOURCE_USER_EXPLICIT = "user_explicit"
 ALLOWED_SOURCES = (SOURCE_USER_EXPLICIT,)
 
+# 删除来源会话时清理关联记忆的结果（M1-4c）
+CLEANUP_DONE = "done"         # 已清理
+CLEANUP_PENDING = "pending"   # 暂时清不了，已排队，恢复检索前重试
+CLEANUP_FAILED = "failed"     # 清理失败且没能排队，需要用户重试
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (
     id TEXT PRIMARY KEY,
@@ -74,6 +79,14 @@ CREATE TABLE IF NOT EXISTS memories (
 );
 CREATE INDEX IF NOT EXISTS idx_memories_owner ON memories(owner_id);
 CREATE INDEX IF NOT EXISTS idx_memories_owner_entity ON memories(owner_id, entity);
+CREATE TABLE IF NOT EXISTS memory_cleanup_tasks (
+    owner_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    queued_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    PRIMARY KEY (owner_id, session_id)
+);
 """
 
 # 旧库缺列时用带默认值的 ALTER TABLE 补上，重复执行无副作用
@@ -416,3 +429,121 @@ def delete_memory(memory_id: str, owner_id: str | None) -> bool:
         )
         conn.commit()
         return cur.rowcount > 0
+
+
+# ---- 删除来源会话时的清理与重试队列（M1-4c）----
+
+def delete_memories_by_session(owner_id: str | None, session_id: str,
+                               *, now: datetime | None = None) -> tuple[list[str], int]:
+    """物理删除来源为该会话的本人记忆，并清掉本人其他记录里指向它们的引用。
+
+    只动本人的记录：其他用户即使有记录标着同一个来源会话也不受影响。删除与清引用
+    在同一个事务里完成，返回 (删除的记录 id, 修正过引用的记录数)。
+    """
+    owner = _require_owner(owner_id)
+    session = str(session_id or "").strip()
+    if not session:
+        return [], 0
+    with closing(_connect()) as conn:
+        rows = conn.execute(
+            "SELECT id FROM memories WHERE owner_id = ? AND source_session_id = ?",
+            (owner, session),
+        ).fetchall()
+        ids = [row["id"] for row in rows]
+        if not ids:
+            return [], 0
+        removed = set(ids)
+        conn.execute(
+            "DELETE FROM memories WHERE owner_id = ? AND source_session_id = ?", (owner, session)
+        )
+        fixed = 0
+        others = conn.execute(
+            "SELECT id, conflict_with, superseded_by FROM memories WHERE owner_id = ?", (owner,)
+        ).fetchall()
+        for row in others:
+            conflict = _load_json(row["conflict_with"], [])
+            conflict = conflict if isinstance(conflict, list) else []
+            kept = [i for i in conflict if i not in removed]
+            superseded_by = row["superseded_by"]
+            new_superseded = None if superseded_by in removed else superseded_by
+            if kept == conflict and new_superseded == superseded_by:
+                continue
+            conn.execute(
+                "UPDATE memories SET conflict_with = ?, superseded_by = ?"
+                " WHERE id = ? AND owner_id = ?",
+                (json.dumps(kept, ensure_ascii=False), new_superseded, row["id"], owner),
+            )
+            fixed += 1
+        conn.commit()
+    return ids, fixed
+
+
+def enqueue_cleanup_task(owner_id: str | None, session_id: str, *,
+                         error: str | None = None, now: datetime | None = None) -> None:
+    """登记一条待清理任务。同一用户同一会话只留一条，重复登记只更新错误信息。"""
+    owner = _require_owner(owner_id)
+    with closing(_connect()) as conn:
+        conn.execute(
+            "INSERT INTO memory_cleanup_tasks (owner_id, session_id, queued_at, attempts, last_error)"
+            " VALUES (?, ?, ?, 0, ?)"
+            " ON CONFLICT(owner_id, session_id) DO UPDATE SET last_error = excluded.last_error",
+            (owner, str(session_id), _now(now).isoformat(), error),
+        )
+        conn.commit()
+
+
+def list_cleanup_tasks(owner_id: str | None) -> list[dict]:
+    """某位用户排队中的清理任务，按登记时间排序。"""
+    owner = _require_owner(owner_id)
+    with closing(_connect()) as conn:
+        rows = conn.execute(
+            "SELECT session_id, queued_at, attempts, last_error FROM memory_cleanup_tasks"
+            " WHERE owner_id = ? ORDER BY queued_at ASC",
+            (owner,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def remove_cleanup_task(owner_id: str | None, session_id: str) -> None:
+    owner = _require_owner(owner_id)
+    with closing(_connect()) as conn:
+        conn.execute(
+            "DELETE FROM memory_cleanup_tasks WHERE owner_id = ? AND session_id = ?",
+            (owner, str(session_id)),
+        )
+        conn.commit()
+
+
+def mark_cleanup_task_failed(owner_id: str | None, session_id: str, error: str, *,
+                             now: datetime | None = None) -> None:
+    """记一次重试失败：任务留在队列里，下次再试。"""
+    owner = _require_owner(owner_id)
+    with closing(_connect()) as conn:
+        conn.execute(
+            "UPDATE memory_cleanup_tasks SET attempts = attempts + 1, last_error = ?"
+            " WHERE owner_id = ? AND session_id = ?",
+            (str(error), owner, str(session_id)),
+        )
+        conn.commit()
+
+
+def run_cleanup_tasks(owner_id: str | None, *, now: datetime | None = None) -> dict:
+    """把某位用户排队中的清理任务跑完。
+
+    返回 {"done": {会话 id: [删除的记录 id]}, "pending": [仍然排队的会话 id]}。
+    单条任务失败不影响其他任务：失败的任务留在队列里，下次再试。
+    """
+    owner = _require_owner(owner_id)
+    done: dict[str, list[str]] = {}
+    pending: list[str] = []
+    for task in list_cleanup_tasks(owner):
+        session_id = task["session_id"]
+        try:
+            removed, _ = delete_memories_by_session(owner, session_id, now=now)
+        except Exception as e:  # noqa: BLE001
+            mark_cleanup_task_failed(owner, session_id, str(e), now=now)
+            pending.append(session_id)
+            continue
+        remove_cleanup_task(owner, session_id)
+        done[session_id] = removed
+    return {"done": done, "pending": pending}

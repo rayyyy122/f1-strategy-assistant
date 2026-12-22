@@ -156,6 +156,12 @@ def retrieve(owner_id, text, *, mode=None, history=None, season=None, round_num=
         return RetrievalResult()  # 归属不明：个人记忆停用，不读存储
 
     try:
+        # 恢复检索前先完成排队中的清理（M1-4c），避免注入已随会话删除的记录
+        store.run_cleanup_tasks(owner_id, now=now)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"长期记忆清理任务重试失败，继续原有分析: {e}")
+
+    try:
         records = store.list_injectable(owner_id, now=now)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"长期记忆检索失败，继续原有分析: {e}")

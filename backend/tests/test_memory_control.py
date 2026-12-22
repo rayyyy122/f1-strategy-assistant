@@ -189,7 +189,7 @@ def test_cleanup_session():
     bobs = write_pref(BOB, "红牛", "Racing Bulls", source_session_id="sess_1")
 
     result = user_control.cleanup_session(ALICE, "sess_1")
-    check("清理成功", result.ok and result.action == "cleanup", result.reason)
+    check("清理成功", result.ok and result.action == "cleanup" and result.outcome == "done", result.reason)
     check("只清理该会话来源的本人记忆", result.affected == [from_sess1.record["id"]], str(result.affected))
     check("被清理的记录已删除", store.get_memory(from_sess1.record["id"], ALICE, include_expired=True) is None)
     check("其他会话的记忆保留",
@@ -202,6 +202,7 @@ def test_cleanup_session():
 
 def test_switch_off():
     print("test_switch_off")
+    from_sess = write_pref(ALICE, "红牛", "Red Bull Racing", source_session_id="sess_off")
     os.environ["F1_MEMORY_LONG_TERM"] = "off"
     called = {"read": False}
     original = store.list_memories
@@ -215,10 +216,17 @@ def test_switch_off():
         check("查看返回空", user_control.list_for_user(ALICE) == [])
         check("更新被拒", not run_update(ALICE, "mem_x", "值").ok)
         check("撤销被拒", not user_control.revoke(ALICE, "mem_x").ok)
-        check("清理被拒", not user_control.cleanup_session(ALICE, "sess_1").ok)
         check("没有读取存储", called["read"] is False)
     finally:
         store.list_memories = original
+
+    # M1-4c：关闭开关时仍履行用户的删除请求
+    cleaned = user_control.cleanup_session(ALICE, "sess_off")
+    check("关闭开关时仍执行删除清理",
+          cleaned.ok and cleaned.outcome == "done"
+          and cleaned.affected == [from_sess.record["id"]],
+          f"{cleaned.outcome} {cleaned.affected}")
+    check("匿名删除无需清理", user_control.cleanup_session(None, "sess_off").outcome == "done")
 
 
 # ---- 7. HTTP 端点 ----
@@ -232,6 +240,8 @@ def test_http_endpoints():
     listed = asyncio.run(main.list_memories(_=None, client_id=ALICE))
     check("查看接口返回本人记忆",
           [m["id"] for m in listed["memories"]] == [first.record["id"]], str(listed))
+    check("查看接口带开关与清理状态",
+          listed["enabled"] is True and listed["cleanup"]["status"] == "done", str(listed))
     check("归属不明返回空",
           asyncio.run(main.list_memories(_=None, client_id=None))["memories"] == [])
 
@@ -306,6 +316,152 @@ def test_expiry_timezone_update():
     check("拒绝后原记录仍可用",
           store.get_memory(result.memory_id, ALICE)["value"] == "Racing Bulls"
           and len(user_control.list_for_user(ALICE)) == 2)
+
+
+# ---- 11. 关闭开关后仍履行会话删除（M1-4c）----
+
+def _session_with_memories(title="会话 A"):
+    """建一个会话：ALICE / BOB 各有来源为该会话的记忆，另有一条来源为其他会话的记忆。"""
+    session = session_store.create_session(title=title, owner_id=ALICE)
+    from_session = write_pref(ALICE, "红牛", "Red Bull Racing", source_session_id=session["id"])
+    kept = write_pref(ALICE, "轮胎", "中性胎", attribute="默认", source_session_id="sess_其他")
+    bobs = write_pref(BOB, "红牛", "Racing Bulls", source_session_id=session["id"])
+    return session, from_session, kept, bobs
+
+
+def _boom(*args, **kwargs):
+    raise RuntimeError("database is locked")
+
+
+def test_delete_session_cleans_when_switch_off():
+    print("test_delete_session_cleans_when_switch_off")
+    import backend.main as main
+
+    original_dir = session_store.SESSIONS_DIR
+    with tempfile.TemporaryDirectory() as tmp:
+        session_store.SESSIONS_DIR = Path(tmp)
+        try:
+            session, from_session, kept, bobs = _session_with_memories()
+
+            os.environ["F1_MEMORY_LONG_TERM"] = "off"
+            resp = asyncio.run(main.delete_session(session["id"], _=None, client_id=ALICE))
+            check("关闭开关时仍删除会话", resp["deleted"] is True, str(resp))
+            check("关闭开关时仍清理关联记忆",
+                  resp["memories_cleaned"] == 1 and resp["memory_cleanup"] == "done", str(resp))
+            check("会话文件已删除",
+                  session_store.get_session(session["id"], owner_id=ALICE) is None)
+
+            os.environ["F1_MEMORY_LONG_TERM"] = "on"
+            check("重新开启后检索不到", injected(ALICE, "红牛") == [])
+            check("关联记忆已清除",
+                  store.get_memory(from_session.record["id"], ALICE, include_expired=True) is None)
+            check("其他会话的记忆保留", store.get_memory(kept.record["id"], ALICE) is not None)
+            check("其他用户不受影响", store.get_memory(bobs.record["id"], BOB) is not None)
+        finally:
+            session_store.SESSIONS_DIR = original_dir
+
+
+def test_delete_session_queues_cleanup_and_retries_before_retrieval():
+    print("test_delete_session_queues_cleanup_and_retries_before_retrieval")
+    import backend.main as main
+
+    original_dir = session_store.SESSIONS_DIR
+    original_delete = store.delete_memories_by_session
+    with tempfile.TemporaryDirectory() as tmp:
+        session_store.SESSIONS_DIR = Path(tmp)
+        try:
+            session, from_session, kept, bobs = _session_with_memories()
+
+            store.delete_memories_by_session = _boom
+            try:
+                os.environ["F1_MEMORY_LONG_TERM"] = "off"
+                resp = asyncio.run(main.delete_session(session["id"], _=None, client_id=ALICE))
+            finally:
+                store.delete_memories_by_session = original_delete
+
+            check("清理失败时排队",
+                  resp["memory_cleanup"] == "pending" and resp["memories_cleaned"] == 0, str(resp))
+            check("会话仍然删除", resp["deleted"] is True, str(resp))
+            check("关闭开关时任务留在队列里",
+                  [t["session_id"] for t in store.list_cleanup_tasks(ALICE)] == [session["id"]])
+
+            os.environ["F1_MEMORY_LONG_TERM"] = "on"
+            check("恢复检索前完成清理", injected(ALICE, "红牛") == [])
+            check("关联记忆已清除",
+                  store.get_memory(from_session.record["id"], ALICE, include_expired=True) is None)
+            check("队列已清空", store.list_cleanup_tasks(ALICE) == [])
+            check("其他会话的记忆保留", store.get_memory(kept.record["id"], ALICE) is not None)
+            check("其他用户不受影响", store.get_memory(bobs.record["id"], BOB) is not None)
+        finally:
+            session_store.SESSIONS_DIR = original_dir
+
+
+def test_delete_session_keeps_session_when_cleanup_fails():
+    print("test_delete_session_keeps_session_when_cleanup_fails")
+    import backend.main as main
+
+    original_dir = session_store.SESSIONS_DIR
+    original_delete = store.delete_memories_by_session
+    original_enqueue = store.enqueue_cleanup_task
+    with tempfile.TemporaryDirectory() as tmp:
+        session_store.SESSIONS_DIR = Path(tmp)
+        try:
+            session, from_session, kept, bobs = _session_with_memories()
+
+            store.delete_memories_by_session = _boom
+            store.enqueue_cleanup_task = _boom
+            try:
+                asyncio.run(main.delete_session(session["id"], _=None, client_id=ALICE))
+                check("清理失败且无法排队时返回 503", False, "没有抛 HTTPException")
+            except HTTPException as e:
+                check("清理失败且无法排队时返回 503",
+                      e.status_code == 503 and e.detail["memory_cleanup"] == "failed"
+                      and e.detail["deleted"] is False, str(e.detail))
+            finally:
+                store.delete_memories_by_session = original_delete
+                store.enqueue_cleanup_task = original_enqueue
+
+            check("会话未删除",
+                  session_store.get_session(session["id"], owner_id=ALICE) is not None)
+            check("记忆未动", store.get_memory(from_session.record["id"], ALICE) is not None)
+            check("没有留下清理任务", store.list_cleanup_tasks(ALICE) == [])
+
+            retried = asyncio.run(main.delete_session(session["id"], _=None, client_id=ALICE))
+            check("重试后清理完成",
+                  retried["deleted"] is True and retried["memory_cleanup"] == "done"
+                  and retried["memories_cleaned"] == 1, str(retried))
+            check("重试后关联记忆已清除",
+                  store.get_memory(from_session.record["id"], ALICE, include_expired=True) is None)
+            check("其他会话的记忆保留", store.get_memory(kept.record["id"], ALICE) is not None)
+            check("其他用户不受影响", store.get_memory(bobs.record["id"], BOB) is not None)
+        finally:
+            session_store.SESSIONS_DIR = original_dir
+
+
+def test_cleanup_removes_dangling_references():
+    print("test_cleanup_removes_dangling_references")
+    old = write_pref(ALICE, "红牛", "旧的", source_session_id="sess_B")
+    replaced = write_pref(ALICE, "红牛", "Red Bull Racing", source_session_id="sess_A",
+                          update_intent=guard.UPDATE_INTENT_PERMANENT)
+    pending = write_pref(ALICE, "红牛", "Racing Bulls", source_session_id="sess_B",
+                         update_intent=guard.UPDATE_INTENT_UNKNOWN)
+
+    check("清理前：旧记录指向替代它的记录",
+          store.get_memory(old.record["id"], ALICE)["superseded_by"] == replaced.record["id"])
+    check("清理前：待核记录引用了冲突记录",
+          replaced.record["id"] in store.get_memory(pending.record["id"], ALICE)["conflict_with"])
+
+    result = user_control.cleanup_session(ALICE, "sess_A")
+    check("清理成功", result.ok and result.affected == [replaced.record["id"]], result.reason)
+
+    old_after = store.get_memory(old.record["id"], ALICE)
+    pending_after = store.get_memory(pending.record["id"], ALICE)
+    check("其他会话记录的失效引用已清掉", old_after["superseded_by"] is None, str(old_after))
+    check("其他会话记录的冲突引用已清掉",
+          replaced.record["id"] not in pending_after["conflict_with"], str(pending_after))
+    check("其他会话记录的状态不变",
+          old_after["status"] == SUPERSEDED and pending_after["status"] == PENDING,
+          f"{old_after['status']} {pending_after['status']}")
 
 
 # ---- 10. 按实际状态返回更新结果（M1-4b）----
@@ -389,6 +545,10 @@ TESTS = (
     test_session_delete_cleans_memories,
     test_expiry_timezone_update,
     test_update_reports_actual_state,
+    test_delete_session_cleans_when_switch_off,
+    test_delete_session_queues_cleanup_and_retries_before_retrieval,
+    test_delete_session_keeps_session_when_cleanup_fails,
+    test_cleanup_removes_dangling_references,
 )
 
 

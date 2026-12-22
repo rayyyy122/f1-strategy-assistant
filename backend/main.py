@@ -11,7 +11,7 @@ from .harness.orchestrator import handle_prompt
 from .harness.logger import get_logger
 from .memory.manager import MemoryManager
 from .memory import session_store
-from .config import FRONTEND_API_KEY
+from .config import FRONTEND_API_KEY, long_term_memory_enabled
 
 logger = get_logger(__name__)
 
@@ -147,14 +147,29 @@ async def delete_session(
     _: None = Depends(require_api_key),
     client_id: str | None = Depends(get_client_id),
 ):
-    """删除会话。仅会话所有者可删除；来源为该会话的长期记忆一并清理。"""
-    if session_store.delete_session(session_id, owner_id=client_id):
-        memory_cache.pop(session_id, None)
-        from .memory import user_control
+    """删除会话。仅会话所有者可删除；来源为该会话的长期记忆一并清理。
 
-        cleanup = user_control.cleanup_session(client_id, session_id)
-        return {"deleted": True, "id": session_id, "memories_cleaned": len(cleanup.affected)}
-    raise HTTPException(status_code=404, detail="Session not found")
+    先清理长期记忆再删会话（M1-4c）：清理失败且没能排队时保留会话并返回 503，
+    用户重试即可，不会出现「会话已删、记忆没清」的状态。开关关闭时也履行清理。
+    """
+    from .memory import long_term_store as memory_store
+    from .memory import user_control
+
+    if session_store.get_session(session_id, owner_id=client_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    cleanup = user_control.cleanup_session(client_id, session_id)
+    if cleanup.outcome == memory_store.CLEANUP_FAILED:
+        raise HTTPException(
+            status_code=503,
+            detail={"reason": cleanup.reason, "memory_cleanup": memory_store.CLEANUP_FAILED,
+                    "deleted": False},
+        )
+    if not session_store.delete_session(session_id, owner_id=client_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    memory_cache.pop(session_id, None)
+    return {"deleted": True, "id": session_id, "memories_cleaned": len(cleanup.affected),
+            "memory_cleanup": cleanup.outcome}
 
 
 @app.get("/api/memories")
@@ -162,10 +177,19 @@ async def list_memories(
     _: None = Depends(require_api_key),
     client_id: str | None = Depends(get_client_id),
 ):
-    """查看当前用户的长期记忆（含待核、已替代、已撤销），供用户管理。"""
+    """查看当前用户的长期记忆（含待核、已替代、已撤销），供用户管理。
+
+    enabled：长期记忆开关；cleanup：删除会话时排队中的清理任务状态（M1-4c）。
+    """
     from .memory import user_control
 
-    return {"memories": user_control.list_for_user(client_id)}
+    enabled = long_term_memory_enabled()
+    return {
+        "enabled": enabled,
+        "memories": user_control.list_for_user(client_id),
+        "cleanup": (user_control.cleanup_status(client_id) if enabled
+                    else {"status": "done", "pending_sessions": []}),
+    }
 
 
 @app.patch("/api/memories/{memory_id}")

@@ -62,13 +62,36 @@ def _not_found(action: str, memory_id: str) -> ControlResult:
 
 
 def list_for_user(owner_id: str | None, *, now: datetime | None = None) -> list[dict]:
-    """查看：列出本人的全部记忆（含待核、已替代、已撤销、已过期），供用户管理。"""
+    """查看：列出本人的全部记忆（含待核、已替代、已撤销、已过期），供用户管理。
+
+    恢复查看前先把排队中的清理任务跑完（M1-4c），用户看到的是清理后的状态。
+    """
     if not long_term_memory_enabled():
         return []
     try:
+        store.run_cleanup_tasks(owner_id, now=now)
         return store.list_memories(owner_id, include_expired=True, now=now)
     except MemoryDisabledError:
         return []  # 归属不明：个人记忆停用
+
+
+def cleanup_status(owner_id: str | None) -> dict:
+    """排队中的清理任务状态（M1-4c），供接口区分清理完成、待处理与失败。
+
+    done：队列为空；pending：有任务还没试过；failed：有任务试过但失败（仍在队列里，会继续重试）。
+    """
+    try:
+        tasks = store.list_cleanup_tasks(owner_id)
+    except MemoryDisabledError:
+        return {"status": store.CLEANUP_DONE, "pending_sessions": []}
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"读取长期记忆清理队列失败：{e}")
+        return {"status": store.CLEANUP_FAILED, "pending_sessions": []}
+    status = store.CLEANUP_DONE
+    if tasks:
+        status = (store.CLEANUP_FAILED if any(t["attempts"] for t in tasks)
+                  else store.CLEANUP_PENDING)
+    return {"status": status, "pending_sessions": [t["session_id"] for t in tasks]}
 
 
 async def update(
@@ -207,22 +230,40 @@ def revoke(owner_id: str | None, memory_id: str, *, now: datetime | None = None)
 
 def cleanup_session(owner_id: str | None, session_id: str, *,
                     now: datetime | None = None) -> ControlResult:
-    """删除来源会话时清理关联记忆与索引：物理删除来源为该会话的本人记忆。"""
-    if not long_term_memory_enabled():
-        return _disabled("cleanup")
+    """删除来源会话时清理关联记忆与引用：物理删除来源为该会话的本人记忆。
 
-    removed: list[str] = []
+    不受长期记忆开关影响（M1-4c）：这是用户明确的删除请求，关闭开关时也必须履行。
+    outcome：done 已清理 / pending 暂时清不了但已排队，恢复检索前重试 /
+    failed 清理失败且没能排队（调用方应保留会话，让用户重试）。
+    """
+    if not (owner_id or "").strip():
+        # 匿名请求只能删无归属会话，而无归属会话不会成为长期记忆的来源
+        return ControlResult(True, "cleanup", "匿名会话不会产生长期记忆，无需清理",
+                             outcome=store.CLEANUP_DONE)
+
     try:
-        records = store.list_memories(owner_id, include_expired=True, now=now)
-    except MemoryDisabledError:
-        return ControlResult(False, "cleanup", "归属无法确定，个人记忆已停用")
-    for record in records:
-        if record.get("source_session_id") != session_id:
-            continue
-        if store.delete_memory(record["id"], owner_id):
-            removed.append(record["id"])
+        removed, fixed = store.delete_memories_by_session(owner_id, session_id, now=now)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"删除会话 {session_id} 时清理长期记忆失败：{e}")
+        try:
+            store.enqueue_cleanup_task(owner_id, session_id, error=str(e), now=now)
+        except Exception as queue_error:  # noqa: BLE001
+            logger.warning(f"清理任务排队失败：{queue_error}")
+            return ControlResult(False, "cleanup", f"关联记忆清理失败：{e}",
+                                 outcome=store.CLEANUP_FAILED)
+        return ControlResult(True, "cleanup", "关联记忆暂时清理不了，已排队，恢复检索前会重试",
+                             outcome=store.CLEANUP_PENDING)
 
-    result = ControlResult(True, "cleanup", f"已清理 {len(removed)} 条关联记忆",
-                           affected=removed)
-    logger.info(f"删除会话 {session_id} 后清理长期记忆 owner={owner_id}：{removed}")
+    try:
+        store.remove_cleanup_task(owner_id, session_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"清理完成后移除排队任务失败（下次重试会空跑一次）：{e}")
+
+    detail = f"已清理 {len(removed)} 条关联记忆"
+    if fixed:
+        detail += f"，并清掉 {fixed} 条记录里的失效引用"
+    result = ControlResult(True, "cleanup", detail, affected=removed, outcome=store.CLEANUP_DONE)
+    logger.info(
+        f"删除会话 {session_id} 后清理长期记忆 owner={owner_id}：{removed}（引用修正 {fixed} 条）"
+    )
     return result
