@@ -431,6 +431,11 @@ def _scopes_overlap(a: dict, b: dict) -> bool:
     return True
 
 
+def scopes_overlap(a: dict, b: dict) -> bool:
+    """两个适用范围是否重叠。公开给用户控制层判断「这条记录算不算被移走」（M1-4e）。"""
+    return _scopes_overlap(a or {}, b or {})
+
+
 def _is_authoritative_update(new_evidence: dict, old_records: list[dict]) -> bool:
     """权威证据明确更新：新证据与旧记录同源（同一工具），且调用时间严格更新。"""
     new_at = _parse_ts(new_evidence.get("called_at"))

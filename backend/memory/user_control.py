@@ -63,6 +63,16 @@ def _not_found(action: str, memory_id: str) -> ControlResult:
                          not_found=True, outcome=OUTCOME_REJECTED)
 
 
+def _rejected(memory_id: str, reason: str) -> ControlResult:
+    return ControlResult(False, "update", reason, memory_id=memory_id, outcome=OUTCOME_REJECTED)
+
+
+def _restore_target(owner_id, target: dict, *, now: datetime | None = None) -> None:
+    """把临时移出冲突比较的原记录恢复原状（写入被拒或出错时）。"""
+    store.update_memory(target["id"], owner_id, status=target["status"],
+                        conflict_with=list(target.get("conflict_with") or []), now=now)
+
+
 def _norm(text) -> str:
     return " ".join(str(text or "").split()).casefold()
 
@@ -143,6 +153,10 @@ async def update(
     核验失败则拒绝新值并保留旧值）；都没变时只改有效期，不进写入校验，也不会
     顺带确认待核记录（M1-4d）。
 
+    改适用范围按「移动」处理（M1-4e）：PATCH 改的是这条记录本身，改完原记录标记为
+    已替代、旧范围不再生效；值变了而范围没变（或新旧范围重叠）时，原记录的去留仍由
+    写入校验决定。
+
     返回的 outcome 按数据库里的实际状态给出（M1-4b），不看「是不是同一条 ID」。
     """
     if not long_term_memory_enabled():
@@ -185,45 +199,81 @@ async def update(
     if not content_changed and (value is None or target["status"] == store.STATUS_ACTIVE):
         return _update_expiry_only(owner_id, memory_id, target, expires_at, now=now)
 
-    evidence = evidence_check = None
     entity, attribute = target["entity"], target["attribute"]
+    said = utterance or f"用户更新：{entity} 的 {attribute} 改为 {wanted_value}"
+    # 提交前校验：能在写入校验之前拒绝的，就不要先调工具或动记录
+    if len(str(wanted_value).strip()) > store.MAX_VALUE_LEN:
+        return _rejected(memory_id, f"值超过 {store.MAX_VALUE_LEN} 字上限")
+    if len(said.strip()) > store.MAX_UTTERANCE_LEN:
+        return _rejected(memory_id, f"说明超过 {store.MAX_UTTERANCE_LEN} 字上限")
+    injection = guard.check_injection(entity, attribute, wanted_value, said)
+    if injection:
+        return _rejected(memory_id, injection)
+
+    evidence = evidence_check = None
     if target["kind"] == store.KIND_FACT:
         verified, reason = await fact_verifier.verify(entity, attribute, wanted_value, wanted_scope)
         if verified is None:
-            return ControlResult(False, "update", f"事实核验未通过：{reason}",
-                                 memory_id=memory_id, outcome=OUTCOME_REJECTED)
+            return _rejected(memory_id, f"事实核验未通过：{reason}")
         entity, attribute, wanted_value = verified.entity, verified.attribute, verified.value
         wanted_scope = verified.scope
         evidence, evidence_check = verified.evidence, verified.evidence_check
 
-    decision = guard.submit_correction(
-        owner_id,
-        entity,
-        attribute,
-        wanted_value,
-        utterance or f"用户更新：{target['entity']} 的 {target['attribute']} 改为 {wanted_value}",
-        source=store.SOURCE_USER_EXPLICIT,
-        kind=target["kind"],
-        scope=wanted_scope,
-        update_intent=guard.UPDATE_INTENT_PERMANENT,
-        evidence=evidence,
-        evidence_check=evidence_check,
-        source_session_id=target.get("source_session_id"),
-        expires_at=wanted_expires,
-        now=now,
-    )
+    # 「移动」语义（M1-4e）：PATCH 改的是这条记录本身，改完旧范围不再生效。
+    #   - 新旧范围不重叠：原记录本来就不参与这次冲突比较，写入后由本次更新把它标记为已替代；
+    #   - 值没变、只是范围变了且新旧范围重叠：写入校验会命中同值的原记录并原样返回，
+    #     所以先把它移出比较，让新范围落到新记录上；
+    #   - 值变了且范围重叠：原记录是真正的冲突候选，去留由写入校验决定
+    #     （事实证据相互矛盾时新旧都待核），不额外移动。
+    overlap = guard.scopes_overlap(target.get("scope") or {}, wanted_scope)
+    value_same = _norm(wanted_value) == _norm(target["value"])
+    moves_target = content_changed and (value_same or not overlap)
+    detach_first = content_changed and value_same and overlap
+
+    detached = False
+    if detach_first:
+        store.update_memory(memory_id, owner_id, status=store.STATUS_SUPERSEDED,
+                            conflict_with=[], now=now)
+        detached = True
+
+    try:
+        decision = guard.submit_correction(
+            owner_id,
+            entity,
+            attribute,
+            wanted_value,
+            said,
+            source=store.SOURCE_USER_EXPLICIT,
+            kind=target["kind"],
+            scope=wanted_scope,
+            update_intent=guard.UPDATE_INTENT_PERMANENT,
+            evidence=evidence,
+            evidence_check=evidence_check,
+            source_session_id=target.get("source_session_id"),
+            expires_at=wanted_expires,
+            now=now,
+        )
+    except Exception:
+        if detached:
+            _restore_target(owner_id, target, now=now)
+        raise
     if decision.rejected:
-        return ControlResult(False, "update", decision.reason, memory_id=memory_id,
-                             outcome=OUTCOME_REJECTED)
+        if detached:
+            _restore_target(owner_id, target, now=now)
+        return _rejected(memory_id, decision.reason)
+
+    new_id = decision.record["id"] if decision.record else None
+    if moves_target and new_id and new_id != memory_id:
+        store.update_memory(memory_id, owner_id, status=store.STATUS_SUPERSEDED,
+                            superseded_by=new_id, conflict_with=[], now=now)
 
     # 写入校验命中已有记录时不会带上有效期：按请求补上
-    new_id = decision.record["id"] if decision.record else None
     if (new_id and expires_at is not None
             and not _same_expiry(decision.record.get("expires_at"), wanted_expires)):
         store.update_memory(new_id, owner_id, expires_at=expires_at, now=now)
 
     return _result_from_state(owner_id, memory_id, decision, before,
-                              content_changed=content_changed, now=now)
+                              content_changed=content_changed, moved=moves_target, now=now)
 
 
 def _update_expiry_only(owner_id, memory_id, target, expires_at, *,
@@ -246,7 +296,7 @@ def _update_expiry_only(owner_id, memory_id, target, expires_at, *,
 
 
 def _result_from_state(owner_id, memory_id, decision, before: dict, *,
-                       content_changed: bool = True,
+                       content_changed: bool = True, moved: bool = False,
                        now: datetime | None = None) -> ControlResult:
     """按数据库里的实际变化给出更新结果（M1-4b）。
 
@@ -271,17 +321,22 @@ def _result_from_state(owner_id, memory_id, decision, before: dict, *,
     elif record["status"] == store.STATUS_ACTIVE:
         outcome = OUTCOME_EFFECTIVE
         old = after.get(memory_id)
+        old_superseded = old is not None and old["status"] == store.STATUS_SUPERSEDED
         if new_id == memory_id:
             reason = "已确认待核值：这条记忆转为生效"
             if decision.superseded:
                 reason += "，其余冲突记录已标记为已替代"
-        elif old is not None and old["status"] == store.STATUS_SUPERSEDED:
+        elif moved and old_superseded:
+            reason = "修改已生效，原适用范围不再生效（旧记录已标记为已替代）"
+        elif old_superseded:
             reason = "新值已生效，旧值失效"
         else:
             reason = "新值已生效"
     else:
         outcome = OUTCOME_PENDING
         reason = decision.reason
+        if moved:
+            reason += "；原记录已标记为已替代，原适用范围不再生效"
 
     result = ControlResult(True, "update", reason, memory_id=new_id, affected=affected,
                            record=record, outcome=outcome)
