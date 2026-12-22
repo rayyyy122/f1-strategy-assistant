@@ -1,4 +1,11 @@
-import type { ChatRequest, SessionSummary, SessionDetail } from "../types";
+import type {
+  ChatRequest,
+  SessionSummary,
+  SessionDetail,
+  MemoryListResponse,
+  MemoryChangeResult,
+  MemoryUpdatePayload,
+} from "../types";
 
 // 后端地址：默认同源 /api —— 线上由 Cloudflare Pages Function 代理并注入鉴权 key，
 // 浏览器不再持有任何密钥；开发时由 vite dev server 代理（见 vite.config.ts）。
@@ -23,6 +30,21 @@ export const AUTH_HEADERS: Record<string, string> = {
 
 function jsonHeaders(): Record<string, string> {
   return { "Content-Type": "application/json", ...AUTH_HEADERS };
+}
+
+// 把后端的拒绝原因原样带出来：detail 可能是字符串，也可能是带 reason 的对象
+async function readError(res: Response, fallback: string): Promise<Error> {
+  try {
+    const data = await res.json();
+    const detail = data?.detail;
+    if (typeof detail === "string" && detail) return new Error(detail);
+    if (detail && typeof detail === "object" && typeof detail.reason === "string") {
+      return new Error(detail.reason);
+    }
+  } catch {
+    // 响应不是 JSON，落到下面的通用信息
+  }
+  return new Error(`${fallback}（HTTP ${res.status}）`);
 }
 
 export async function postChat(request: ChatRequest): Promise<Response> {
@@ -62,7 +84,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
     method: "DELETE",
     headers: AUTH_HEADERS,
   });
-  if (!res.ok) throw new Error(`Failed to delete session: ${res.status}`);
+  if (!res.ok) throw await readError(res, "删除会话失败");
 }
 
 export async function updateSessionTitle(sessionId: string, title: string): Promise<void> {
@@ -72,6 +94,36 @@ export async function updateSessionTitle(sessionId: string, title: string): Prom
     body: JSON.stringify({ title }),
   });
   if (!res.ok) throw new Error(`Failed to update title: ${res.status}`);
+}
+
+// ---- Memories API（长期记忆）----
+
+export async function listMemories(): Promise<MemoryListResponse> {
+  const res = await fetch(`${API_BASE}/memories`, { headers: AUTH_HEADERS });
+  if (!res.ok) throw await readError(res, "读取长期记忆失败");
+  return res.json();
+}
+
+export async function updateMemory(
+  memoryId: string,
+  payload: MemoryUpdatePayload,
+): Promise<MemoryChangeResult> {
+  const res = await fetch(`${API_BASE}/memories/${encodeURIComponent(memoryId)}`, {
+    method: "PATCH",
+    headers: jsonHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await readError(res, "更新记忆失败");
+  return res.json();
+}
+
+export async function revokeMemory(memoryId: string): Promise<MemoryChangeResult> {
+  const res = await fetch(`${API_BASE}/memories/${encodeURIComponent(memoryId)}`, {
+    method: "DELETE",
+    headers: AUTH_HEADERS,
+  });
+  if (!res.ok) throw await readError(res, "撤销记忆失败");
+  return res.json();
 }
 
 // ---- Feedback API ----

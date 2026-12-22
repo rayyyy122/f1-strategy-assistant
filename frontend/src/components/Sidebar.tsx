@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Brain } from "lucide-react";
 import type { SessionSummary } from "../types";
 import { listSessions, deleteSession } from "../utils/api";
 
@@ -6,9 +7,15 @@ interface SidebarProps {
   currentSessionId: string | null;
   onSelectSession: (id: string | null) => void;
   refreshKey?: number;
+  onOpenMemories?: () => void;
 }
 
-export function Sidebar({ currentSessionId, onSelectSession, refreshKey }: SidebarProps) {
+export function Sidebar({
+  currentSessionId,
+  onSelectSession,
+  refreshKey,
+  onOpenMemories,
+}: SidebarProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [collapsed, setCollapsed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -39,7 +46,8 @@ export function Sidebar({ currentSessionId, onSelectSession, refreshKey }: Sideb
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
       if (currentSessionId === sessionId) onSelectSession(null);
     } catch (err) {
-      console.error(err);
+      // 删除失败时把后端的原因告诉用户（例如关联记忆暂时清理不了，会话未删除，可重试）
+      alert(err instanceof Error ? err.message : "删除会话失败");
     }
   };
 
@@ -59,6 +67,13 @@ export function Sidebar({ currentSessionId, onSelectSession, refreshKey }: Sideb
           className="text-red-500 hover:text-red-400 p-2 rounded transition-colors text-lg leading-none"
         >
           +
+        </button>
+        <button
+          onClick={onOpenMemories}
+          title="长期记忆"
+          className="text-zinc-500 hover:text-white p-2 rounded transition-colors mt-auto"
+        >
+          <Brain size={16} />
         </button>
       </div>
     );
@@ -116,7 +131,15 @@ export function Sidebar({ currentSessionId, onSelectSession, refreshKey }: Sideb
         })}
       </div>
 
-      <div className="p-3 border-t border-zinc-900 text-xs text-zinc-600">
+      <div className="p-3 border-t border-zinc-900 flex items-center justify-between text-xs text-zinc-600">
+        <button
+          onClick={onOpenMemories}
+          title="查看与管理长期记忆"
+          className="flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors"
+        >
+          <Brain size={14} />
+          <span>记忆</span>
+        </button>
         {sessions.length > 0 && <span>{sessions.length} 个对话</span>}
       </div>
     </aside>

@@ -172,6 +172,72 @@ export interface StoredMessage {
   feedback?: Feedback;
 }
 
+// ---- 长期记忆（M1-4g）----
+
+export type MemoryStatus = "active" | "pending" | "superseded" | "revoked";
+export type MemoryKind = "preference" | "fact";
+export type MemoryCleanupStatus = "done" | "pending" | "failed";
+export type MemoryUpdateOutcome =
+  | "effective"
+  | "pending"
+  | "unchanged"
+  | "metadata_updated"
+  | "rejected";
+
+export interface MemoryEvidence {
+  tool?: string;
+  source?: string;
+  called_at?: string;
+  params?: unknown;
+  result?: unknown;
+}
+
+export interface MemoryRecord {
+  id: string;
+  owner_id: string;
+  entity: string;
+  attribute: string;
+  value: string;
+  kind: MemoryKind;
+  status: MemoryStatus;
+  source: string;
+  utterance: string | null;
+  evidence: MemoryEvidence | null;
+  conflict_with: string[];
+  superseded_by: string | null;
+  scope: Record<string, string | number>;
+  source_session_id: string | null;
+  created_at: string;
+  updated_at: string;
+  expires_at: string | null;
+  expired: boolean;
+}
+
+export interface MemoryListResponse {
+  enabled: boolean;
+  memories: MemoryRecord[];
+  cleanup: { status: MemoryCleanupStatus; pending_sessions: string[] };
+}
+
+export interface MemoryChangeResult {
+  ok: boolean;
+  action: "update" | "revoke";
+  reason: string;
+  memory_id: string | null;
+  affected: string[];
+  record: MemoryRecord | null;
+  not_found: boolean;
+  outcome: MemoryUpdateOutcome | "";
+}
+
+// 只提交改动过的字段；scope 与 expires_at 显式传 null 表示清空
+export interface MemoryUpdatePayload {
+  value?: string;
+  scope?: Record<string, string | number> | null;
+  expires_at?: string | null;
+  utterance?: string;
+}
+
 let _msgId = 0;
 export function nextMsgId(): string {
   return `msg_${++_msgId}_${Date.now()}`;

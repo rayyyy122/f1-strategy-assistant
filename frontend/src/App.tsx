@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { ChatWindow } from "./components/ChatWindow";
+import { MemoryPanel } from "./components/MemoryPanel";
 import { Sidebar } from "./components/Sidebar";
 
 export default function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [memoryOpen, setMemoryOpen] = useState(false);
 
   const handleSelectSession = (id: string | null) => {
     setSessionId(id);
@@ -26,6 +28,7 @@ export default function App() {
         currentSessionId={sessionId}
         onSelectSession={handleSelectSession}
         refreshKey={refreshKey}
+        onOpenMemories={() => setMemoryOpen(true)}
       />
 
       <div className="flex-1 flex flex-col">
@@ -46,6 +49,8 @@ export default function App() {
           />
         </main>
       </div>
+
+      {memoryOpen && <MemoryPanel onClose={() => setMemoryOpen(false)} />}
     </div>
   );
 }
