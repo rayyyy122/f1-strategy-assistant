@@ -485,7 +485,7 @@ def migrate_attribute_aliases(owner_id: str | None) -> int:
     return changed
 
 
-def _mark_pending(owner_id, records: list[dict], new_record: dict, moment) -> None:
+def _mark_pending(owner_id, records: list[dict], new_record: dict, moment, conn=None) -> None:
     """把冲突组里的每条记录都置为待核，并记下组内其他记录。"""
     group = [r["id"] for r in records] + [new_record["id"]]
     for old in records:
@@ -493,11 +493,11 @@ def _mark_pending(owner_id, records: list[dict], new_record: dict, moment) -> No
             old["id"], owner_id,
             status=STATUS_PENDING if old["status"] == STATUS_ACTIVE else None,
             conflict_with=[i for i in group if i != old["id"]],
-            now=moment,
+            now=moment, conn=conn,
         )
 
 
-def _mark_superseded(owner_id, records: list[dict], new_record: dict, moment) -> list[str]:
+def _mark_superseded(owner_id, records: list[dict], new_record: dict, moment, conn=None) -> list[str]:
     """旧记录标记为已被新值替代，返回被替代的 id。"""
     ids = []
     for old in records:
@@ -506,10 +506,18 @@ def _mark_superseded(owner_id, records: list[dict], new_record: dict, moment) ->
             status=STATUS_SUPERSEDED,
             superseded_by=new_record["id"],
             conflict_with=[],
-            now=moment,
+            now=moment, conn=conn,
         )
         ids.append(old["id"])
     return ids
+
+
+class _RejectedRollback(Exception):
+    """写入被拒绝：让独立事务回滚，再把这条决定交还给调用方。"""
+
+    def __init__(self, decision: Decision):
+        super().__init__(decision.reason)
+        self.decision = decision
 
 
 def submit_correction(
@@ -528,15 +536,58 @@ def submit_correction(
     source_session_id: str | None = None,
     expires_at: str | None = None,
     now: datetime | None = None,
+    conn=None,
 ) -> Decision:
     """校验并写入一条用户纠正。
 
     归属为空时抛 MemoryDisabledError（个人记忆整体停用，不是「这条被拒绝」）。
+
+    读取、写入与冲突状态更新都在同一个 SQLite 事务里（M1-4j）：传入 conn 时并入调用方的
+    事务（PATCH 移动还要把目标复核与旧记录失效放进来），否则自己开一个；任何一步失败都
+    整体回滚，不会留下「新旧两条同时生效」或「旧记录已替代却没有后继」的中间状态。
     """
     if not long_term_memory_enabled():
         # 开关关闭：不读也不写长期记忆
         return Decision(False, None, None, "长期记忆开关已关闭（不读也不写）")
+    if conn is not None:
+        return _submit_in_txn(
+            owner_id, entity, attribute, value, utterance, source=source, kind=kind, scope=scope,
+            update_intent=update_intent, evidence=evidence, evidence_check=evidence_check,
+            source_session_id=source_session_id, expires_at=expires_at, now=now, conn=conn,
+        )
+    try:
+        with store.transaction() as own_conn:
+            decision = _submit_in_txn(
+                owner_id, entity, attribute, value, utterance, source=source, kind=kind, scope=scope,
+                update_intent=update_intent, evidence=evidence, evidence_check=evidence_check,
+                source_session_id=source_session_id, expires_at=expires_at, now=now, conn=own_conn,
+            )
+            if decision.rejected:
+                raise _RejectedRollback(decision)  # 被拒绝的写入不该留下任何改动
+            return decision
+    except _RejectedRollback as rollback:
+        return rollback.decision
 
+
+def _submit_in_txn(
+    owner_id: str | None,
+    entity: str,
+    attribute: str,
+    value: str,
+    utterance: str,
+    *,
+    source: str,
+    kind: str | None,
+    scope: dict | None,
+    update_intent: str,
+    evidence: dict | None,
+    evidence_check: dict | None,
+    source_session_id: str | None,
+    expires_at: str | None,
+    now: datetime | None,
+    conn,
+) -> Decision:
+    """submit_correction 的实际逻辑：所有读写都走传入的连接，提交与回滚由事务负责。"""
     moment = now or datetime.now()
     # 事实的值可能是数字（轮次、名次），统一成文本再校验与比较
     entity = "" if entity is None else str(entity)
@@ -545,7 +596,7 @@ def submit_correction(
     utterance = "" if utterance is None else str(utterance)
 
     # 先读本人已有记录：归属无法确定时这里就会停用，后面不再做任何写入
-    existing_all = store.list_memories(owner_id, now=moment)
+    existing_all = store.list_memories(owner_id, now=moment, conn=conn)
 
     reason = check_source(source)
     if reason:
@@ -615,12 +666,12 @@ def submit_correction(
 
         try:
             promoted = store.update_memory(
-                chosen["id"], owner_id, status=STATUS_ACTIVE, conflict_with=[], now=moment,
+                chosen["id"], owner_id, status=STATUS_ACTIVE, conflict_with=[], now=moment, conn=conn,
             )
         except ValueError as e:
             return Decision(False, None, resolved_kind, f"写入被存储层拒绝：{e}")
         others = [r for r in candidates if r["id"] != chosen["id"]]
-        superseded = _mark_superseded(owner_id, others, promoted, moment)
+        superseded = _mark_superseded(owner_id, others, promoted, moment, conn=conn)
         return Decision(True, STATUS_ACTIVE, resolved_kind, promote_reason, promoted, [], superseded)
 
     different = [r for r in candidates if _norm(r["value"]) != value_key]
@@ -631,7 +682,7 @@ def submit_correction(
                 owner_id, entity, value, source_session_id, expires_at,
                 kind=resolved_kind, status=STATUS_ACTIVE, source=source,
                 attribute=stored_attribute, scope=scope_dict, utterance=utterance,
-                evidence=evidence, now=moment,
+                evidence=evidence, now=moment, conn=conn,
             )
             return Decision(True, STATUS_ACTIVE, resolved_kind, f"已写入（{kind_reason}）", record)
 
@@ -641,9 +692,9 @@ def submit_correction(
                     owner_id, entity, value, source_session_id, expires_at,
                     kind=resolved_kind, status=STATUS_ACTIVE, source=source,
                     attribute=stored_attribute, scope=scope_dict, utterance=utterance,
-                    evidence=evidence, now=moment,
+                    evidence=evidence, now=moment, conn=conn,
                 )
-                superseded = _mark_superseded(owner_id, different, record, moment)
+                superseded = _mark_superseded(owner_id, different, record, moment, conn=conn)
                 return Decision(
                     True, STATUS_ACTIVE, resolved_kind,
                     "用户明确永久修改：新值生效，旧值标记为已替代", record, [], superseded,
@@ -653,8 +704,9 @@ def submit_correction(
                 kind=resolved_kind, status=STATUS_PENDING, source=source,
                 attribute=stored_attribute, scope=scope_dict, utterance=utterance,
                 evidence=evidence, conflict_with=[r["id"] for r in different], now=moment,
+                conn=conn,
             )
-            _mark_pending(owner_id, different, record, moment)
+            _mark_pending(owner_id, different, record, moment, conn=conn)
             return Decision(
                 True, STATUS_PENDING, resolved_kind,
                 "更新意图不明：新旧值均待核，暂不注入", record, [r["id"] for r in different],
@@ -666,9 +718,9 @@ def submit_correction(
                 owner_id, entity, value, source_session_id, expires_at,
                 kind=resolved_kind, status=STATUS_ACTIVE, source=source,
                 attribute=stored_attribute, scope=scope_dict, utterance=utterance,
-                evidence=evidence, now=moment,
+                evidence=evidence, now=moment, conn=conn,
             )
-            superseded = _mark_superseded(owner_id, different, record, moment)
+            superseded = _mark_superseded(owner_id, different, record, moment, conn=conn)
             return Decision(
                 True, STATUS_ACTIVE, resolved_kind,
                 "权威证据明确更新：新值生效，旧值标记为已替代", record, [], superseded,
@@ -679,8 +731,9 @@ def submit_correction(
             kind=resolved_kind, status=STATUS_PENDING, source=source,
             attribute=stored_attribute, scope=scope_dict, utterance=utterance,
             evidence=evidence, conflict_with=[r["id"] for r in different], now=moment,
+            conn=conn,
         )
-        _mark_pending(owner_id, different, record, moment)
+        _mark_pending(owner_id, different, record, moment, conn=conn)
         return Decision(
             True, STATUS_PENDING, resolved_kind,
             "有效证据相互矛盾：新旧值均待核，暂不注入", record, [r["id"] for r in different],

@@ -878,6 +878,237 @@ def test_update_reports_actual_state():
         fact_verifier.verify = original
 
 
+# ---- 14. PATCH 移动的原子性（M1-4j）----
+
+def _snapshot(owner):
+    return {r["id"]: r for r in store.list_memories(owner, include_expired=True)}
+
+
+def _fail_at(func_name, nth):
+    """让 store 的某个函数在本次操作的第 nth 次调用时抛错；返回原函数。"""
+    original = getattr(store, func_name)
+    calls = {"n": 0}
+
+    def wrapper(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == nth:
+            raise RuntimeError(f"模拟第 {nth} 次 {func_name} 失败")
+        return original(*args, **kwargs)
+
+    setattr(store, func_name, wrapper)
+    return original
+
+
+def _fail_each_step(label, owner, before, operation, steps):
+    """在每个写入步骤上各失败一次：操作应整体失败，回滚后与操作前完全一致。"""
+    for index, (func_name, nth) in enumerate(steps, 1):
+        original = _fail_at(func_name, nth)
+        try:
+            try:
+                operation()
+                check(f"{label} 第 {index} 步（{func_name} 第 {nth} 次）失败：操作应失败", False, "没有抛错")
+            except RuntimeError as e:
+                check(f"{label} 第 {index} 步（{func_name} 第 {nth} 次）失败：操作失败", "模拟" in str(e), str(e))
+            check(f"{label} 第 {index} 步失败后与操作前一致", _snapshot(owner) == before,
+                  str(_snapshot(owner)))
+        finally:
+            setattr(store, func_name, original)
+
+
+def _assert_consistent(owner, label):
+    """重试成功后：没有悬空引用。返回全部记录。"""
+    records = store.list_memories(owner, include_expired=True)
+    ids = {r["id"] for r in records}
+    dangling = [
+        r["id"] for r in records
+        if (r["superseded_by"] and r["superseded_by"] not in ids)
+        or any(i not in ids for i in r["conflict_with"])
+    ]
+    check(f"{label}：没有悬空引用", dangling == [], str(dangling))
+    return records
+
+
+def test_move_is_atomic():
+    print("test_move_is_atomic")
+    owner = "client_atomic_move"
+    first = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    before = _snapshot(owner)
+
+    def move():
+        return run_update(owner, first.record["id"], "B", scope={"season": 2026})
+
+    # 写入步骤依次是：新建记录、把旧记录标记为已替代
+    _fail_each_step("移动", owner, before, move, (("add_memory", 1), ("update_memory", 1)))
+    check("失败后旧记录仍生效且没有新记录",
+          store.get_memory(first.record["id"], owner)["status"] == ACTIVE and len(before) == 1)
+
+    moved = move()
+    check("重试成功", moved.ok and moved.outcome == "effective", f"{moved.outcome} {moved.reason}")
+    records = _assert_consistent(owner, "移动")
+    active = [r for r in records if r["status"] == ACTIVE]
+    check("只有新范围生效",
+          [(r["value"], r["scope"]) for r in active] == [("B", {"season": 2026})], str(active))
+    check("没有重复记录", len(records) == 2, str(records))
+    old = store.get_memory(first.record["id"], owner, include_expired=True)
+    check("旧记录已替代并指向新记录",
+          old["status"] == SUPERSEDED and old["superseded_by"] == active[0]["id"], str(old))
+    check("旧范围不再注入", _by_season(owner, 2025) == [] and _by_season(owner, 2026) == ["B"])
+
+
+def test_move_onto_existing_record_is_atomic():
+    print("test_move_onto_existing_record_is_atomic")
+    owner = "client_atomic_reuse"
+    first = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    other = write_pref(owner, "红牛", "A", scope={"season": 2026})
+    before = _snapshot(owner)
+
+    def move():
+        return run_update(owner, first.record["id"], None, scope={"season": 2026},
+                          expires_at="2030-01-01T00:00:00")
+
+    # 写入步骤依次是：把原记录标记为已替代、给复用的记录补上有效期
+    _fail_each_step("复用", owner, before, move, (("update_memory", 1), ("update_memory", 2)))
+
+    moved = move()
+    check("重试成功", moved.ok and moved.outcome == "effective", f"{moved.outcome} {moved.reason}")
+    records = _assert_consistent(owner, "复用")
+    check("没有新增记录", len(records) == 2, str(records))
+    check("复用的记录带上新有效期",
+          store.get_memory(other.record["id"], owner)["expires_at"] == "2030-01-01T00:00:00")
+    old = store.get_memory(first.record["id"], owner, include_expired=True)
+    check("原记录已替代并指向复用的记录",
+          old["status"] == SUPERSEDED and old["superseded_by"] == other.record["id"], str(old))
+
+
+def test_move_within_overlap_is_atomic():
+    print("test_move_within_overlap_is_atomic")
+    owner = "client_atomic_overlap"
+    first = write_pref(owner, "红牛", "A")   # 未限定范围
+    before = _snapshot(owner)
+
+    def move():
+        return run_update(owner, first.record["id"], None, scope={"season": 2026})
+
+    # 写入步骤依次是：把原记录移出比较、新建记录、把原记录指向新记录
+    _fail_each_step("重叠范围", owner, before, move,
+                    (("update_memory", 1), ("add_memory", 1), ("update_memory", 2)))
+
+    moved = move()
+    check("重试成功", moved.ok and moved.outcome == "effective", f"{moved.outcome} {moved.reason}")
+    records = _assert_consistent(owner, "重叠范围")
+    active = [r for r in records if r["status"] == ACTIVE]
+    check("只有 2026 的新记录生效",
+          [(r["value"], r["scope"]) for r in active] == [("A", {"season": 2026})], str(active))
+    check("没有重复记录", len(records) == 2, str(records))
+    check("旧范围不再注入", _by_season(owner, 2025) == [] and _by_season(owner, 2026) == ["A"])
+
+
+def test_move_into_conflict_is_atomic():
+    print("test_move_into_conflict_is_atomic")
+    owner = "client_atomic_conflict"
+    a = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    write_pref(owner, "红牛", "C", scope={"season": 2026})
+    before = _snapshot(owner)
+
+    def move():
+        return run_update(owner, a.record["id"], "B", scope={"season": 2026})
+
+    # 写入步骤依次是：新建记录、写入校验把冲突记录 C 标记为已替代、把原记录 A 指向新记录
+    _fail_each_step("目标范围冲突", owner, before, move,
+                    (("add_memory", 1), ("update_memory", 1), ("update_memory", 2)))
+
+    moved = move()
+    check("重试成功", moved.ok and moved.outcome == "effective", f"{moved.outcome} {moved.reason}")
+    records = _assert_consistent(owner, "目标范围冲突")
+    check("A 与 C 都被替代，只剩 B 生效",
+          sorted((r["value"], r["status"]) for r in records)
+          == [("A", SUPERSEDED), ("B", ACTIVE), ("C", SUPERSEDED)], str(records))
+    check("2026 只注入 B", _by_season(owner, 2026) == ["B"] and _by_season(owner, 2025) == [])
+
+
+def test_confirm_pending_is_atomic():
+    print("test_confirm_pending_is_atomic")
+    owner = "client_atomic_confirm"
+    a = write_pref(owner, "红牛", "A")
+    write_pref(owner, "红牛", "B", update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    check("两条都待核", all(r["status"] == PENDING for r in store.list_memories(owner)))
+    before = _snapshot(owner)
+
+    def confirm():
+        return run_update(owner, a.record["id"], "A")
+
+    # 写入步骤依次是：写入校验把选中记录转为生效、把它之外的冲突记录标记为已替代
+    _fail_each_step("确认待核", owner, before, confirm, (("update_memory", 1), ("update_memory", 2)))
+
+    confirmed = confirm()
+    check("重试成功", confirmed.ok and confirmed.outcome == "effective",
+          f"{confirmed.outcome} {confirmed.reason}")
+    records = _assert_consistent(owner, "确认待核")
+    check("A 生效、B 已替代",
+          sorted((r["value"], r["status"]) for r in records) == [("A", ACTIVE), ("B", SUPERSEDED)],
+          str(records))
+    check("只注入 A", injected(owner, "红牛") == ["A"], str(injected(owner, "红牛")))
+
+
+def test_target_is_rechecked_inside_transaction():
+    print("test_target_is_rechecked_inside_transaction")
+    owner = "client_atomic_target"
+    first = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    before = _snapshot(owner)
+    original_get = store.get_memory
+
+    def revoked(*args, **kwargs):
+        record = original_get(*args, **kwargs)
+        if record is None:
+            return None
+        changed = dict(record)
+        changed["status"] = REVOKED  # 模拟事务外读快照之后、事务内复核之前被撤销
+        return changed
+
+    store.get_memory = revoked
+    try:
+        result = run_update(owner, first.record["id"], "B", scope={"season": 2026})
+    finally:
+        store.get_memory = original_get
+    check("目标被改动时拒绝",
+          not result.ok and result.outcome == "rejected" and "其他操作" in result.reason, result.reason)
+    check("没有任何写入", _snapshot(owner) == before)
+
+
+def test_write_guard_is_atomic_on_its_own():
+    print("test_write_guard_is_atomic_on_its_own")
+    owner = "client_atomic_guard"
+    old = write_pref(owner, "红牛", "A")
+    before = _snapshot(owner)
+
+    def rewrite():
+        return write_pref(owner, "红牛", "B", update_intent=guard.UPDATE_INTENT_PERMANENT)
+
+    # 写入步骤依次是：新建记录、写入校验把旧值标记为已替代
+    _fail_each_step("写入校验", owner, before, rewrite, (("add_memory", 1), ("update_memory", 1)))
+    check("失败后旧记录仍生效且没有新记录",
+          store.get_memory(old.record["id"], owner)["status"] == ACTIVE and len(_snapshot(owner)) == 1)
+
+    original_update = store.update_memory
+
+    def reject(*args, **kwargs):
+        raise ValueError("模拟存储层拒绝")
+
+    store.update_memory = reject
+    try:
+        rejected = rewrite()
+    finally:
+        store.update_memory = original_update
+    check("被拒绝的写入整体回滚", rejected.rejected and _snapshot(owner) == before, rejected.reason)
+
+    decision = rewrite()
+    check("重试成功", decision.accepted and decision.status == ACTIVE, decision.reason)
+    records = _assert_consistent(owner, "写入校验")
+    check("新值生效、旧值已替代",
+          sorted((r["value"], r["status"]) for r in records) == [("A", SUPERSEDED), ("B", ACTIVE)],
+          str(records))
+
+
 TESTS = (
     test_view,
     test_update_preference,
@@ -907,6 +1138,13 @@ TESTS = (
     test_update_scope_rejected_keeps_record,
     test_update_scope_detach_restores_on_rejection,
     test_update_precheck_rejects_before_writing,
+    test_move_is_atomic,
+    test_move_onto_existing_record_is_atomic,
+    test_move_within_overlap_is_atomic,
+    test_move_into_conflict_is_atomic,
+    test_confirm_pending_is_atomic,
+    test_target_is_rechecked_inside_transaction,
+    test_write_guard_is_atomic_on_its_own,
 )
 
 

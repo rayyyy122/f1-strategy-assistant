@@ -67,10 +67,24 @@ def _rejected(memory_id: str, reason: str) -> ControlResult:
     return ControlResult(False, "update", reason, memory_id=memory_id, outcome=OUTCOME_REJECTED)
 
 
-def _restore_target(owner_id, target: dict, *, now: datetime | None = None) -> None:
-    """把临时移出冲突比较的原记录恢复原状（写入被拒或出错时）。"""
-    store.update_memory(target["id"], owner_id, status=target["status"],
-                        conflict_with=list(target.get("conflict_with") or []), now=now)
+class _AbortUpdate(Exception):
+    """写入阶段主动放弃：让事务回滚，再把原因返回给调用方。"""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _target_changed(fresh: dict, target: dict) -> bool:
+    """事务里复核目标：与事务外读到的快照相比，值、范围、状态、有效期或属性变了就算被改动。"""
+    return (
+        _norm(fresh["value"]) != _norm(target["value"])
+        or _scope_key(fresh.get("scope")) != _scope_key(target.get("scope"))
+        or fresh["status"] != target["status"]
+        or not _same_expiry(fresh.get("expires_at"), target.get("expires_at"))
+        or fresh["attribute"] != target["attribute"]
+        or fresh["kind"] != target["kind"]
+    )
 
 
 def _norm(text) -> str:
@@ -230,47 +244,49 @@ async def update(
     moves_target = content_changed and (value_same or not overlap)
     detach_first = content_changed and value_same and overlap
 
-    detached = False
-    if detach_first:
-        store.update_memory(memory_id, owner_id, status=store.STATUS_SUPERSEDED,
-                            conflict_with=[], now=now)
-        detached = True
-
+    # 写入阶段放进同一个事务（M1-4j）：目标复核、移出比较、写入校验（含其内部对同值与
+    # 冲突记录的状态更新）、旧记录失效、有效期补写。事实核验要调工具，留在事务之外。
     try:
-        decision = guard.submit_correction(
-            owner_id,
-            entity,
-            attribute,
-            wanted_value,
-            said,
-            source=store.SOURCE_USER_EXPLICIT,
-            kind=target["kind"],
-            scope=wanted_scope,
-            update_intent=guard.UPDATE_INTENT_PERMANENT,
-            evidence=evidence,
-            evidence_check=evidence_check,
-            source_session_id=target.get("source_session_id"),
-            expires_at=wanted_expires,
-            now=now,
-        )
-    except Exception:
-        if detached:
-            _restore_target(owner_id, target, now=now)
-        raise
-    if decision.rejected:
-        if detached:
-            _restore_target(owner_id, target, now=now)
-        return _rejected(memory_id, decision.reason)
+        with store.transaction() as conn:
+            fresh = store.get_memory(memory_id, owner_id, include_expired=True, now=now, conn=conn)
+            if fresh is None or _target_changed(fresh, target):
+                raise _AbortUpdate("这条记忆刚被其他操作改动，请重试")
 
-    new_id = decision.record["id"] if decision.record else None
-    if moves_target and new_id and new_id != memory_id:
-        store.update_memory(memory_id, owner_id, status=store.STATUS_SUPERSEDED,
-                            superseded_by=new_id, conflict_with=[], now=now)
+            if detach_first:
+                store.update_memory(memory_id, owner_id, status=store.STATUS_SUPERSEDED,
+                                    conflict_with=[], now=now, conn=conn)
 
-    # 写入校验命中已有记录时不会带上有效期：按请求补上
-    if (new_id and expires_at is not None
-            and not _same_expiry(decision.record.get("expires_at"), wanted_expires)):
-        store.update_memory(new_id, owner_id, expires_at=expires_at, now=now)
+            decision = guard.submit_correction(
+                owner_id,
+                entity,
+                attribute,
+                wanted_value,
+                said,
+                source=store.SOURCE_USER_EXPLICIT,
+                kind=target["kind"],
+                scope=wanted_scope,
+                update_intent=guard.UPDATE_INTENT_PERMANENT,
+                evidence=evidence,
+                evidence_check=evidence_check,
+                source_session_id=target.get("source_session_id"),
+                expires_at=wanted_expires,
+                now=now,
+                conn=conn,
+            )
+            if decision.rejected:
+                raise _AbortUpdate(decision.reason)
+
+            new_id = decision.record["id"] if decision.record else None
+            if moves_target and new_id and new_id != memory_id:
+                store.update_memory(memory_id, owner_id, status=store.STATUS_SUPERSEDED,
+                                    superseded_by=new_id, conflict_with=[], now=now, conn=conn)
+
+            # 写入校验命中已有记录时不会带上有效期：按请求补上
+            if (new_id and expires_at is not None
+                    and not _same_expiry(decision.record.get("expires_at"), wanted_expires)):
+                store.update_memory(new_id, owner_id, expires_at=expires_at, now=now, conn=conn)
+    except _AbortUpdate as abort:
+        return _rejected(memory_id, abort.reason)
 
     return _result_from_state(owner_id, memory_id, decision, before,
                               content_changed=content_changed, moved=moves_target, now=now)

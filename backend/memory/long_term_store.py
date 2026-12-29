@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -186,6 +186,34 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+@contextmanager
+def _use_conn(conn: sqlite3.Connection | None):
+    """有传入连接就复用（提交与回滚由调用方的事务负责）；否则自己开一个，结束时提交。"""
+    if conn is not None:
+        yield conn
+        return
+    own = _connect()
+    try:
+        yield own
+        own.commit()
+    finally:
+        own.close()
+
+
+@contextmanager
+def transaction():
+    """一个 SQLite 事务（M1-4j）：块内的读写都传 conn=，正常退出提交，出错（含取消）回滚。"""
+    conn = _connect()
+    try:
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def _load_json(text: str | None, default):
     if not text:
         return default
@@ -236,6 +264,7 @@ def add_memory(
     conflict_with: list[str] | None = None,
     superseded_by: str | None = None,
     now: datetime | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> dict:
     """写入一条记忆。种类、状态、来源必须显式给出，不给默认值。
 
@@ -263,8 +292,8 @@ def add_memory(
     moment = _now(now)
     stamp = moment.isoformat()
     record_id = f"mem_{uuid.uuid4().hex[:12]}"
-    with closing(_connect()) as conn:
-        conn.execute(
+    with _use_conn(conn) as db:
+        db.execute(
             "INSERT INTO memories (id, owner_id, entity, attribute, value, kind, status, source,"
             " utterance, evidence, conflict_with, superseded_by, scope, source_session_id,"
             " created_at, updated_at, expires_at)"
@@ -279,8 +308,9 @@ def add_memory(
                 (source_session_id or None), stamp, stamp, (expires_at or None),
             ),
         )
-        conn.commit()
-        row = conn.execute("SELECT * FROM memories WHERE id = ?", (record_id,)).fetchone()
+        if conn is None:
+            db.commit()
+        row = db.execute("SELECT * FROM memories WHERE id = ?", (record_id,)).fetchone()
     return _row_to_dict(row, moment)
 
 
@@ -291,12 +321,13 @@ def get_memory(
     include_expired: bool = False,
     status: str | None = None,
     now: datetime | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> dict | None:
     """按 id 读取一条记忆。归属不符、已过期（默认）或状态不符都返回 None。"""
     owner = _require_owner(owner_id)
     moment = _now(now)
-    with closing(_connect()) as conn:
-        row = conn.execute(
+    with _use_conn(conn) as db:
+        row = db.execute(
             "SELECT * FROM memories WHERE id = ? AND owner_id = ?", (memory_id, owner)
         ).fetchone()
     if row is None:
@@ -316,6 +347,7 @@ def list_memories(
     include_expired: bool = False,
     status: str | None = None,
     now: datetime | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> list[dict]:
     """列出某位用户的记忆，可按实体与状态过滤。永远只返回该 owner 自己的记录。"""
     owner = _require_owner(owner_id)
@@ -329,8 +361,8 @@ def list_memories(
         sql += " AND status = ?"
         params.append(status)
     sql += " ORDER BY created_at ASC"
-    with closing(_connect()) as conn:
-        rows = conn.execute(sql, params).fetchall()
+    with _use_conn(conn) as db:
+        rows = db.execute(sql, params).fetchall()
     records = [_row_to_dict(r, moment) for r in rows]
     if include_expired:
         return records
@@ -342,9 +374,11 @@ def list_injectable(
     entity: str | None = None,
     *,
     now: datetime | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> list[dict]:
     """可注入的记忆：状态为生效且未过期。待核、已替代、已撤销的记录都不会出现在这里。"""
-    return list_memories(owner_id, entity, include_expired=False, status=STATUS_ACTIVE, now=now)
+    return list_memories(owner_id, entity, include_expired=False, status=STATUS_ACTIVE,
+                         now=now, conn=conn)
 
 
 def update_memory(
@@ -357,6 +391,7 @@ def update_memory(
     conflict_with: list[str] | None = None,
     superseded_by: str | None = None,
     now: datetime | None = None,
+    conn: sqlite3.Connection | None = None,
 ) -> dict | None:
     """更新值、有效期、状态、冲突引用或替代引用。归属不符返回 None；实体、属性与种类不可改。
 
@@ -370,8 +405,8 @@ def update_memory(
     _parse_iso(expires_at, "expires_at")
 
     moment = _now(now)
-    with closing(_connect()) as conn:
-        row = conn.execute(
+    with _use_conn(conn) as db:
+        row = db.execute(
             "SELECT * FROM memories WHERE id = ? AND owner_id = ?", (memory_id, owner)
         ).fetchone()
         if row is None:
@@ -384,14 +419,15 @@ def update_memory(
             else json.dumps(list(conflict_with), ensure_ascii=False)
         )
         new_superseded = row["superseded_by"] if superseded_by is None else superseded_by
-        conn.execute(
+        db.execute(
             "UPDATE memories SET value = ?, expires_at = ?, status = ?, conflict_with = ?,"
             " superseded_by = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
             (new_value, new_expires, new_status, new_conflict, new_superseded,
              moment.isoformat(), memory_id, owner),
         )
-        conn.commit()
-        updated = conn.execute(
+        if conn is None:
+            db.commit()
+        updated = db.execute(
             "SELECT * FROM memories WHERE id = ? AND owner_id = ?", (memory_id, owner)
         ).fetchone()
     return _row_to_dict(updated, moment)
