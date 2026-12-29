@@ -7,6 +7,8 @@
 - 只注入「生效且未过期」的记录，待核、已替代、已撤销一律不注入；
 - 赛季/轮次不明而同一实体属性下有多个不同值时，整组不注入，并在块里提示先确认范围；
 - 独立快问只用当前这句话匹配实体，不因历史提及而注入无关记忆；只有追问沿用历史；
+- 来源会话已删除、清理任务还在排队的记录不注入，也不出现在澄清提示里；
+  清理状态无法确认时本次整体不注入（M1-4i）；
 - 检索失败时记警告并返回空结果，让原有分析继续。
 """
 
@@ -159,13 +161,27 @@ def retrieve(owner_id, text, *, mode=None, history=None, season=None, round_num=
         # 恢复检索前先完成排队中的清理（M1-4c），避免注入已随会话删除的记录
         store.run_cleanup_tasks(owner_id, now=now)
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"长期记忆清理任务重试失败，继续原有分析: {e}")
+        # 清理状态无法确认：本次不注入任何长期记忆，原有分析继续（M1-4i）
+        logger.warning(f"长期记忆清理状态无法确认，本次不注入记忆，继续原有分析: {e}")
+        return RetrievalResult()
 
     try:
         records = store.list_injectable(owner_id, now=now)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"长期记忆检索失败，继续原有分析: {e}")
         return RetrievalResult()
+
+    try:
+        queued_sessions = {task["session_id"] for task in store.list_cleanup_tasks(owner_id)}
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"长期记忆清理队列读不到，本次不注入记忆，继续原有分析: {e}")
+        return RetrievalResult()
+    if queued_sessions:
+        # 来源会话已删除、清理还在排队的记录：不进注入块，也不进澄清提示（M1-4i）
+        kept = [r for r in records if r.get("source_session_id") not in queued_sessions]
+        if len(kept) != len(records):
+            logger.info(f"有 {len(records) - len(kept)} 条记忆来自待清理的会话，本次不注入")
+        records = kept
 
     parts = [str(text or "")]
     if mode in HISTORY_MODES:

@@ -605,6 +605,85 @@ def test_decision_cached_within_request():
     check("相同输入的判定只调用一次模型", client.calls == 1, str(client.calls))
 
 
+# ---- 15. 待清理会话的记忆不注入（M1-4i）----
+
+def test_queued_cleanup_sessions_are_not_injected():
+    print("test_queued_cleanup_sessions_are_not_injected")
+    from backend.memory import user_control
+
+    from_a = write_pref(ALICE, "红牛", "Red Bull Racing", scope={"season": 2025},
+                       source_session_id="sess_A")
+    from_b = write_pref(ALICE, "红牛", "Racing Bulls", scope={"season": 2026},
+                       source_session_id="sess_B")
+    write_pref(BOB, "红牛", "Red Bull Racing", scope={"season": 2025}, source_session_id="sess_A")
+    write_pref(ALICE, "轮胎", "中性胎", attribute="默认", source_session_id=None)
+
+    original_delete = store.delete_memories_by_session
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("database is locked")
+
+    store.delete_memories_by_session = boom
+    try:
+        cleanup = user_control.cleanup_session(ALICE, "sess_A")
+        check("清理失败后入队", cleanup.outcome == "pending", cleanup.outcome)
+
+        y2025 = retrieval.retrieve(ALICE, "红牛", mode="quick_question", season=2025)
+        check("待清理会话的记录不注入", y2025.records == [] and y2025.notes == [], str(y2025))
+        check("注入块为空", retrieval.render_memory_block(y2025) == "")
+
+        any_season = retrieval.retrieve(ALICE, "红牛", mode="quick_question")
+        check("其他会话的记录照常注入",
+              [r["value"] for r in any_season.records] == ["Racing Bulls"], str(any_season.records))
+        check("澄清提示不再带上待清理记录的范围", any_season.notes == [], str(any_season.notes))
+
+        check("其他用户不受影响",
+              [r["value"] for r in retrieval.retrieve(
+                  BOB, "红牛", mode="quick_question", season=2025).records] == ["Red Bull Racing"])
+        check("没有来源会话的记录不受影响",
+              [r["value"] for r in retrieval.retrieve(
+                  ALICE, "轮胎", mode="quick_question").records] == ["中性胎"])
+        check("管理列表仍能看到这条记录",
+              any(r["id"] == from_a.record["id"] for r in user_control.list_for_user(ALICE)))
+    finally:
+        store.delete_memories_by_session = original_delete
+
+    after = retrieval.retrieve(ALICE, "红牛", mode="quick_question", season=2025)
+    check("重试成功后记录已删除",
+          after.records == []
+          and store.get_memory(from_a.record["id"], ALICE, include_expired=True) is None)
+    check("重试成功后任务已移除", store.list_cleanup_tasks(ALICE) == [])
+    check("其他会话的记录仍在", store.get_memory(from_b.record["id"], ALICE) is not None)
+
+
+def test_unknown_cleanup_state_skips_injection():
+    print("test_unknown_cleanup_state_skips_injection")
+    write_pref(ALICE, "红牛", "Red Bull Racing", source_session_id="sess_X")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("database is locked")
+
+    original_list = store.list_cleanup_tasks
+    store.list_cleanup_tasks = boom
+    try:
+        result = retrieval.retrieve(ALICE, "红牛", mode="quick_question")
+        check("队列读不到时不注入且不抛", result.records == [] and result.notes == [])
+    finally:
+        store.list_cleanup_tasks = original_list
+
+    original_run = store.run_cleanup_tasks
+    store.run_cleanup_tasks = boom
+    try:
+        result = retrieval.retrieve(ALICE, "红牛", mode="quick_question")
+        check("清理任务跑不起来时不注入且不抛", result.records == [] and result.notes == [])
+    finally:
+        store.run_cleanup_tasks = original_run
+
+    check("恢复正常后照常注入",
+          [r["value"] for r in retrieval.retrieve(
+              ALICE, "红牛", mode="quick_question").records] == ["Red Bull Racing"])
+
+
 TESTS = (
     test_switch_off_touches_nothing,
     test_mode_and_history_matching,
@@ -620,6 +699,8 @@ TESTS = (
     test_quick_gets_confirmed_race,
     test_budget_hard_cap,
     test_decision_cached_within_request,
+    test_queued_cleanup_sessions_are_not_injected,
+    test_unknown_cleanup_state_skips_injection,
 )
 
 
