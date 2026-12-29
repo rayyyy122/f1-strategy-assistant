@@ -103,6 +103,35 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
   const [conflict, setConflict] = useState<MemoryRecord[]>([]);
   const [pendingPayload, setPendingPayload] = useState<MemoryUpdatePayload | null>(null);
 
+  // 表单里的赛季 / 轮次换算成范围；填错时 error 非空
+  const parsedScope = (() => {
+    const nextScope: Record<string, string | number> = { ...record.scope };
+    const dims = [
+      ["season", season, "赛季"],
+      ["round", round, "轮次"],
+    ] as const;
+    for (const [key, text, label] of dims) {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        delete nextScope[key];
+        continue;
+      }
+      const parsed = Number(trimmed);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        return { scope: nextScope, error: `${label}必须是非负整数` };
+      }
+      nextScope[key] = parsed;
+    }
+    return { scope: nextScope, error: "" };
+  })();
+  const { scope: nextScope, error: scopeError } = parsedScope;
+  const unchanged =
+    value.trim() === record.value &&
+    scopeKey(nextScope) === scopeKey(record.scope) &&
+    expires === expiryDay(record.expires_at);
+  // 待核记录原样提交就是明确确认这个值（M1-4m）：不用改文本，按钮直接变成「确认此值」
+  const canConfirm = record.status === "pending" && unchanged && !scopeError;
+
   const submit = async (payload: MemoryUpdatePayload) => {
     const conflicts = await onSubmit(payload);
     if (conflicts && conflicts.length > 0) {
@@ -119,24 +148,9 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
       setProblem("值不能为空");
       return;
     }
-
-    const nextScope: Record<string, string | number> = { ...record.scope };
-    const dims = [
-      ["season", season, "赛季"],
-      ["round", round, "轮次"],
-    ] as const;
-    for (const [key, text, label] of dims) {
-      const trimmed = text.trim();
-      if (!trimmed) {
-        delete nextScope[key];
-        continue;
-      }
-      const parsed = Number(trimmed);
-      if (!Number.isInteger(parsed) || parsed < 0) {
-        setProblem(`${label}必须是非负整数`);
-        return;
-      }
-      nextScope[key] = parsed;
+    if (scopeError) {
+      setProblem(scopeError);
+      return;
     }
 
     const payload: MemoryUpdatePayload = {};
@@ -148,6 +162,12 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
       payload.expires_at = expires ? `${expires}T23:59:59` : null;
     }
     if (Object.keys(payload).length === 0) {
+      if (record.status === "pending") {
+        // 待核记录：原样提交原值，由服务端确认（比赛事实仍要经服务端核验）
+        setProblem("");
+        void submit({ value: record.value });
+        return;
+      }
       setProblem("没有改动，无需保存");
       return;
     }
@@ -219,6 +239,11 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
       <p className="text-[11px] text-zinc-600">
         改适用范围会把这条记忆移到新范围，原范围不再生效。
       </p>
+      {record.status === "pending" && (
+        <p className="text-[11px] text-amber-300/90">
+          这条记忆待核：确认此值后它会生效，其余冲突值标记为已替代。
+        </p>
+      )}
       {conflict.length > 0 && (
         <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px]">
           <p className="text-amber-200">目标范围已有不同的偏好。确认后下列记录会被替代：</p>
@@ -262,7 +287,7 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
           disabled={busy}
           className="rounded bg-red-600 px-3 py-1 text-xs text-white hover:bg-red-500 disabled:opacity-50"
         >
-          {busy ? "保存中..." : "保存"}
+          {busy ? "保存中..." : canConfirm ? "确认此值" : "保存"}
         </button>
         <button
           onClick={onCancel}

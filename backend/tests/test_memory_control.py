@@ -1249,6 +1249,60 @@ def test_http_conflict_returns_409():
     check("确认后成功", ok["ok"] and ok["outcome"] == "effective", str(ok))
 
 
+# ---- 16. 待核记录原样提交即确认（M1-4m 依赖的接口约定）----
+
+def test_confirm_pending_without_changing_text():
+    print("test_confirm_pending_without_changing_text")
+    owner = "client_confirm"
+    chosen = write_pref(owner, "红牛", "A")
+    other = write_pref(owner, "红牛", "B", update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    check("两条都待核", all(r["status"] == PENDING for r in store.list_memories(owner)))
+
+    # 前端「确认此值」只提交原值，不改文本
+    confirmed = run_update(owner, chosen.record["id"], "A")
+    check("原样提交即确认",
+          confirmed.ok and confirmed.outcome == "effective"
+          and confirmed.memory_id == chosen.record["id"], f"{confirmed.outcome} {confirmed.reason}")
+    check("选中值生效", store.get_memory(chosen.record["id"], owner)["status"] == ACTIVE)
+    check("其余冲突值已替代", store.get_memory(other.record["id"], owner)["status"] == SUPERSEDED)
+    check("只注入选中值", injected(owner, "红牛") == ["A"], str(injected(owner, "红牛")))
+
+    # 比赛事实：确认仍走服务端核验
+    fact = write_fact(owner, 6, "2026-12-18T10:00:00")
+    write_fact(owner, 8, "2026-12-18T10:00:00")
+    check("事实证据矛盾时两条待核",
+          store.get_memory(fact.record["id"], owner)["status"] == PENDING)
+    original = fact_verifier.verify
+
+    async def verify_fail(entity, attribute, value, scope=None):
+        return None, "核验未通过：工具返回 8，与说法 6 不符"
+
+    async def verify_same_time(entity, attribute, value, scope=None):
+        return fact_verifier.VerifiedFact(
+            entity="Monaco Grand Prix", attribute="round", value=value, scope={"season": 2026},
+            evidence=race_evidence(value, "2026-12-18T10:00:00"), evidence_check=race_check(value),
+        ), ""
+
+    fact_verifier.verify = verify_fail
+    try:
+        failed = run_update(owner, fact.record["id"], 6)
+        check("事实核验失败时拒绝并给出原因",
+              not failed.ok and failed.outcome == "rejected" and "核验未通过" in failed.reason,
+              failed.reason)
+        check("核验失败时记录不变",
+              store.get_memory(fact.record["id"], owner)["status"] == PENDING)
+
+        fact_verifier.verify = verify_same_time
+        stayed = run_update(owner, fact.record["id"], 6)
+        check("证据没有更新时保持待核并说明",
+              stayed.ok and stayed.outcome == "unchanged" and "仍待核" in stayed.reason,
+              f"{stayed.outcome} {stayed.reason}")
+        check("仍待核时记录不变",
+              store.get_memory(fact.record["id"], owner)["status"] == PENDING)
+    finally:
+        fact_verifier.verify = original
+
+
 TESTS = (
     test_view,
     test_update_preference,
@@ -1289,6 +1343,7 @@ TESTS = (
     test_same_value_in_target_range_is_reused_without_conflict,
     test_conflict_protection_scope,
     test_http_conflict_returns_409,
+    test_confirm_pending_without_changing_text,
 )
 
 
