@@ -42,6 +42,7 @@ def main() -> int:
     check("跨用户泄漏为 0", acceptance["cross_user_leakage_zero"], str(metrics["on"]["leaks"]))
     check("错误记忆引用为 0",
           acceptance["wrong_memory_references_zero"], str(metrics["on"]["wrong_references"]))
+    check("误写为 0", acceptance["miswrites_zero"], str(metrics["on"]["miswrites"]))
     check("单次注入不超过预算", acceptance["tokens_within_budget"],
           f"{metrics['on']['max_tokens']} / {metrics['token_budget']}")
     check("关闭一臂不读写长期记忆", acceptance["off_arm_touches_nothing"], str(metrics["off"]))

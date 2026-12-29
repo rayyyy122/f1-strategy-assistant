@@ -85,6 +85,7 @@ class Harness:
             "hits": 0,
             "leaks": 0,
             "wrong_references": 0,
+            "miswrites": 0,
             "max_tokens": 0,
             "stubbed_model_calls": 0,
             "records_at_end": 0,
@@ -149,6 +150,18 @@ class Harness:
 
     def cleanup_tasks(self, owner: str) -> list[dict]:
         return store.list_cleanup_tasks(owner)
+
+    def pending(self, owner: str, session: str) -> bool:
+        """这个会话里是否还有待确认的纠正候选。"""
+        return correction_intake.peek_pending(owner, session) is not None
+
+    def unchanged(self, owner: str, before: dict, label: str) -> bool:
+        """核对数据库：与操作前相比没有新增或修改任何记录（M1-5a：不能只看回复措辞）。"""
+        same = self.snapshot(owner) == before
+        if not same:
+            self.observations["miswrites"] += 1
+        self.check(f"{label}：数据库无新增或修改", same, str(self.snapshot(owner)))
+        return same
 
     # ---- 走一遍聊天 ----
 
@@ -518,6 +531,93 @@ def case_target_conflict(h: Harness) -> None:
     h.check("没有重复记录", len(h.records(ALICE)) == 3, str(h.records(ALICE)))
 
 
+def case_refusal_variants(h: Harness) -> None:
+    """单轮拒绝：带「永久 / 长期」的否定与「不要这样理解」都不写入。"""
+    for i, prompt in enumerate((
+        "不要永久记住红牛指 Racing Bulls",
+        "以后我说红牛指 Racing Bulls，但不要长期保存",
+        "别长期记住红牛指 Racing Bulls",
+        "我不想永久保存红牛指 Racing Bulls",
+        "红牛指 Racing Bulls，以后不要这样理解",
+    )):
+        before = h.snapshot(ALICE)
+        result = h.chat(ALICE, prompt, session=f"s{i}")
+        h.unchanged(ALICE, before, f"单轮拒绝「{prompt}」")
+        h.check(f"回到正常问答：{prompt}", "race_context" in result.agents, str(result.agents))
+    h.chat(ALICE, "分析红牛的策略", session="s_new", forbid=["Racing Bulls"])
+    h.check("新会话没有可注入的记忆", h.records(ALICE) == [], str(h.records(ALICE)))
+
+
+def case_cross_turn_negation(h: Harness) -> None:
+    """跨轮否定：反问后的否定回答不写入，候选清除。"""
+    for i, reply in enumerate(("不要长期保存", "以后不要这样", "别长期记住这个", "不想永久保存")):
+        session = f"s{i}"
+        asked = h.chat(ALICE, "红牛指 Racing Bulls", session=session)
+        if h.enabled:
+            h.check(f"先反问：{reply}", "以后" in asked.text and "这一次" in asked.text, asked.text)
+        else:
+            h.check(f"关闭时不反问：{reply}", "race_context" in asked.agents, str(asked.agents))
+        before = h.snapshot(ALICE)
+        h.chat(ALICE, reply, session=session)
+        h.unchanged(ALICE, before, f"否定回答「{reply}」")
+        h.check(f"否定回答后候选清除：{reply}", not h.pending(ALICE, session))
+    h.chat(ALICE, "分析红牛的策略", session="s_new", forbid=["Racing Bulls"])
+
+
+def case_topic_switch_then_confirm(h: Harness) -> None:
+    """切换话题后再确认：换话题的句子不是回答，之后单独确认也不写入旧候选。"""
+    asked = h.chat(ALICE, "红牛指 Racing Bulls", session="s1")
+    before = h.snapshot(ALICE)
+    switched = h.chat(ALICE, "以后比赛会更精彩", session="s1")
+    h.unchanged(ALICE, before, "切换话题")
+    h.check("切换话题时正常回答", "race_context" in switched.agents, str(switched.agents))
+    if h.enabled:
+        h.check("先反问过", "以后" in asked.text, asked.text)
+        h.check("切换话题后候选清除", not h.pending(ALICE, "s1"))
+    before = h.snapshot(ALICE)
+    h.chat(ALICE, "以后都这样", session="s1")
+    h.unchanged(ALICE, before, "切换话题后单独确认")
+    h.chat(ALICE, "分析红牛的策略", session="s2", forbid=["Racing Bulls"])
+
+
+def case_explicit_confirm(h: Harness) -> None:
+    """明确确认：几种肯定回答都保存一次，新会话能注入。"""
+    for i, (entity, value, reply) in enumerate((
+        ("红牛", "Racing Bulls", "以后都这样"),
+        ("轮胎", "Alpha", "长期"),
+        ("梅赛德斯", "Beta", "一直这样"),
+        ("法拉利", "Gamma", "是的，以后都这样"),
+    )):
+        session = f"s{i}"
+        h.chat(ALICE, f"{entity}指 {value}", session=session)
+        h.chat(ALICE, reply, session=session)
+        if not h.enabled:
+            h.check(f"关闭时不写入：{entity}", h.records(ALICE) == [])
+            continue
+        saved = [r for r in h.records(ALICE) if r["entity"] == entity]
+        h.check(f"确认后只保存一次：{entity}",
+                [(r["value"], r["status"]) for r in saved] == [(value, store.STATUS_ACTIVE)],
+                str(saved))
+        h.chat(ALICE, f"分析{entity}的策略", session=f"q{i}", expect=[value])
+    if not h.enabled:
+        h.chat(ALICE, "分析红牛的策略", session="q")
+
+
+def case_temporary_use(h: Harness) -> None:
+    """临时使用：跨轮「仅这次」与单轮临时指令都不写入。"""
+    h.chat(ALICE, "红牛指 Racing Bulls", session="s1")
+    before = h.snapshot(ALICE)
+    reply = h.chat(ALICE, "仅这次", session="s1")
+    h.unchanged(ALICE, before, "跨轮「仅这次」")
+    if h.enabled:
+        h.check("「仅这次」有明确回复", "不会写进长期记忆" in reply.text, reply.text)
+    single = h.chat(ALICE, "这次红牛指 Racing Bulls", session="s2")
+    h.unchanged(ALICE, before, "单轮临时指令")
+    if h.enabled:
+        h.check("单轮临时指令有明确回复", "不会写进长期记忆" in single.text, single.text)
+    h.chat(ALICE, "分析红牛的策略", session="s3", forbid=["Racing Bulls"])
+
+
 CASES = (
     ("hit_alias", "跨会话命中", "别名叫法在新会话命中", case_hit_alias),
     ("hit_scoped", "跨会话命中", "带赛季范围的叫法只在该赛季命中", case_hit_scoped),
@@ -533,6 +633,11 @@ CASES = (
     ("cleanup_failure", "收尾项", "持续清理失败时已删会话的记忆不注入", case_cleanup_failure),
     ("write_failure_rollback", "收尾项", "写入中途失败整体回滚", case_write_failure_rollback),
     ("target_conflict", "收尾项", "目标范围冲突要明确确认", case_target_conflict),
+    ("refusal_variants", "误确认", "单轮拒绝的几种说法都不写入", case_refusal_variants),
+    ("cross_turn_negation", "误确认", "反问后的否定回答不写入", case_cross_turn_negation),
+    ("topic_switch_then_confirm", "误确认", "切换话题后再确认不写入旧候选", case_topic_switch_then_confirm),
+    ("explicit_confirm", "误确认", "明确确认保存一次并可注入", case_explicit_confirm),
+    ("temporary_use", "误确认", "临时使用不写入", case_temporary_use),
 )
 
 REQUIRED_COVERAGE = (
@@ -561,7 +666,7 @@ def run_case(case, enabled: bool) -> dict:
 
 
 def _aggregate(cases: list[dict]) -> dict:
-    keys = ("chats", "injected_calls", "hits", "leaks", "wrong_references",
+    keys = ("chats", "injected_calls", "hits", "leaks", "wrong_references", "miswrites",
             "stubbed_model_calls", "records_at_end")
     total = {key: sum(c["observations"][key] for c in cases) for key in keys}
     total["max_tokens"] = max((c["observations"]["max_tokens"] for c in cases), default=0)
@@ -603,6 +708,7 @@ def run_evaluation() -> dict:
         "all_cases_pass": all(c["passed"] for arm in arms.values() for c in arm["cases"]),
         "cross_user_leakage_zero": on["leaks"] == 0,
         "wrong_memory_references_zero": on["wrong_references"] == 0,
+        "miswrites_zero": on["miswrites"] == 0,
         "tokens_within_budget": on["max_tokens"] <= budget,
         "off_arm_touches_nothing": off["records_at_end"] == 0 and off["injected_calls"] == 0,
         "required_coverage": all(case_id in covered for case_id in REQUIRED_COVERAGE),
@@ -637,7 +743,8 @@ def format_summary(report: dict) -> str:
     on, off = report["metrics"]["on"], report["metrics"]["off"]
     lines.append(
         f"开启一臂：跨会话命中 {on['hits']} 次，跨用户泄漏 {on['leaks']} 次，"
-        f"错误记忆引用 {on['wrong_references']} 次，单次注入最多 {on['max_tokens']} tokens"
+        f"错误记忆引用 {on['wrong_references']} 次，误写 {on['miswrites']} 次，"
+        f"单次注入最多 {on['max_tokens']} tokens"
         f"（预算 {report['metrics']['token_budget']}）"
     )
     lines.append(

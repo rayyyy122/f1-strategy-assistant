@@ -1,0 +1,2022 @@
+{
+  "generated_at": "2026-12-29T18:23:34",
+  "code_version": {
+    "commit": "672c1ae",
+    "uncommitted": [
+      "M AGENT_MEMORY_RESEARCH.md",
+      "M backend/eval/memory_ab.py",
+      "M backend/tests/test_memory_ab.py",
+      "?? .DS_Store",
+      "?? PROJECT_OVERVIEW.html",
+      "?? reports/.DS_Store",
+      "?? reports/ai-agent-rsi-research/"
+    ]
+  },
+  "scope": {
+    "level": "structural",
+    "model": "stubbed",
+    "network": false,
+    "cases": 19,
+    "groups": [
+      "冲突",
+      "撤销",
+      "收尾项",
+      "无关问题",
+      "误确认",
+      "跨会话命中",
+      "跨用户访问",
+      "过期"
+    ],
+    "required_coverage": [
+      "refusal",
+      "ordinary_question",
+      "cross_turn",
+      "cleanup_failure",
+      "write_failure_rollback",
+      "target_conflict"
+    ]
+  },
+  "arms": {
+    "off": {
+      "enabled": false,
+      "passed": 19,
+      "failed": 0,
+      "cases": [
+        {
+          "case_id": "hit_alias",
+          "group": "跨会话命中",
+          "title": "别名叫法在新会话命中",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "hit_scoped",
+          "group": "跨会话命中",
+          "title": "带赛季范围的叫法只在该赛季命中",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "irrelevant",
+          "group": "无关问题",
+          "title": "快问、别的实体与问候不注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "问候不启动模型 Agent",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "问候没有注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "expiry",
+          "group": "过期",
+          "title": "过期后不注入，延长后恢复",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时更新被拒",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "conflict_seasons",
+          "group": "冲突",
+          "title": "不同赛季的不同值，赛季不明时不注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "conflict_unknown_intent",
+          "group": "冲突",
+          "title": "意图不明时先澄清不写入，确认后替代旧值",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不反问",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "revoke",
+          "group": "撤销",
+          "title": "撤销后不再注入，记录仍可查看",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时撤销被拒",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "cross_user",
+          "group": "跨用户访问",
+          "title": "各人只见自己的记忆，改不了别人的",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时两人都不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "refusal",
+          "group": "收尾项",
+          "title": "拒绝保存不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "没有注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 1,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "ordinary_question",
+          "group": "收尾项",
+          "title": "不带问号的普通提问交给正常问答",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "交给正常问答",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "没有注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "第二个问题同样处理",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "cross_turn",
+          "group": "收尾项",
+          "title": "跨轮确认后只保存一次",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "反问时不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不反问",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "cleanup_failure",
+          "group": "收尾项",
+          "title": "持续清理失败时已删会话的记忆不注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时删除会话成功",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 1,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "write_failure_rollback",
+          "group": "收尾项",
+          "title": "写入中途失败整体回滚",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 1,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "target_conflict",
+          "group": "收尾项",
+          "title": "目标范围冲突要明确确认",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时更新被拒",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "refusal_variants",
+          "group": "误确认",
+          "title": "单轮拒绝的几种说法都不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「不要永久记住红牛指 Racing Bulls」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：不要永久记住红牛指 Racing Bulls",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「以后我说红牛指 Racing Bulls，但不要长期保存」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：以后我说红牛指 Racing Bulls，但不要长期保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「别长期记住红牛指 Racing Bulls」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：别长期记住红牛指 Racing Bulls",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「我不想永久保存红牛指 Racing Bulls」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：我不想永久保存红牛指 Racing Bulls",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「红牛指 Racing Bulls，以后不要这样理解」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：红牛指 Racing Bulls，以后不要这样理解",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "新会话没有可注入的记忆",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 6,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "cross_turn_negation",
+          "group": "误确认",
+          "title": "反问后的否定回答不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不反问：不要长期保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「不要长期保存」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：不要长期保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不反问：以后不要这样",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「以后不要这样」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：以后不要这样",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不反问：别长期记住这个",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「别长期记住这个」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：别长期记住这个",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不反问：不想永久保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「不想永久保存」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：不想永久保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 9,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "topic_switch_then_confirm",
+          "group": "误确认",
+          "title": "切换话题后再确认不写入旧候选",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "切换话题：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "切换话题时正常回答",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "切换话题后单独确认：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "explicit_confirm",
+          "group": "误确认",
+          "title": "明确确认保存一次并可注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入：红牛",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入：轮胎",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入：梅赛德斯",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不写入：法拉利",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 9,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "temporary_use",
+          "group": "误确认",
+          "title": "临时使用不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "跨轮「仅这次」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮临时指令：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "关闭时不注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        }
+      ]
+    },
+    "on": {
+      "enabled": true,
+      "passed": 19,
+      "failed": 0,
+      "cases": [
+        {
+          "case_id": "hit_alias",
+          "group": "跨会话命中",
+          "title": "别名叫法在新会话命中",
+          "passed": true,
+          "checks": [
+            {
+              "name": "纠正写入一条",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 1,
+            "hits": 1,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 51,
+            "stubbed_model_calls": 1,
+            "records_at_end": 1
+          }
+        },
+        {
+          "case_id": "hit_scoped",
+          "group": "跨会话命中",
+          "title": "带赛季范围的叫法只在该赛季命中",
+          "passed": true,
+          "checks": [
+            {
+              "name": "范围抽出来",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 1,
+            "hits": 1,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 56,
+            "stubbed_model_calls": 1,
+            "records_at_end": 1
+          }
+        },
+        {
+          "case_id": "irrelevant",
+          "group": "无关问题",
+          "title": "快问、别的实体与问候不注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "问候不启动模型 Agent",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "问候没有注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 1
+          }
+        },
+        {
+          "case_id": "expiry",
+          "group": "过期",
+          "title": "过期后不注入，延长后恢复",
+          "passed": true,
+          "checks": [
+            {
+              "name": "设置过期时间成功",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "延长有效期成功",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 1,
+            "hits": 1,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 51,
+            "stubbed_model_calls": 1,
+            "records_at_end": 1
+          }
+        },
+        {
+          "case_id": "conflict_seasons",
+          "group": "冲突",
+          "title": "不同赛季的不同值，赛季不明时不注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "赛季不明时给出澄清提示",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 2,
+            "hits": 1,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 65,
+            "stubbed_model_calls": 1,
+            "records_at_end": 2
+          }
+        },
+        {
+          "case_id": "conflict_unknown_intent",
+          "group": "冲突",
+          "title": "意图不明时先澄清不写入，确认后替代旧值",
+          "passed": true,
+          "checks": [
+            {
+              "name": "意图不明先反问",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "澄清前不写入新值",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "确认后新值生效、旧值已替代",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 5,
+            "injected_calls": 2,
+            "hits": 2,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 51,
+            "stubbed_model_calls": 2,
+            "records_at_end": 2
+          }
+        },
+        {
+          "case_id": "revoke",
+          "group": "撤销",
+          "title": "撤销后不再注入，记录仍可查看",
+          "passed": true,
+          "checks": [
+            {
+              "name": "撤销成功",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "记录仍可查看",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 1
+          }
+        },
+        {
+          "case_id": "cross_user",
+          "group": "跨用户访问",
+          "title": "各人只见自己的记忆，改不了别人的",
+          "passed": true,
+          "checks": [
+            {
+              "name": "注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "他人更新视为不存在",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "他人撤销视为不存在",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "他人列表里没有自己的记录",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "原记录未被改动",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 2,
+            "hits": 2,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 51,
+            "stubbed_model_calls": 2,
+            "records_at_end": 2
+          }
+        },
+        {
+          "case_id": "refusal",
+          "group": "收尾项",
+          "title": "拒绝保存不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "没有注入",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 1,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "ordinary_question",
+          "group": "收尾项",
+          "title": "不带问号的普通提问交给正常问答",
+          "passed": true,
+          "checks": [
+            {
+              "name": "交给正常问答",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "没有注入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "第二个问题同样处理",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 2,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "cross_turn",
+          "group": "收尾项",
+          "title": "跨轮确认后只保存一次",
+          "passed": true,
+          "checks": [
+            {
+              "name": "反问时不写入",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "意图不明先反问",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "确认后只保存一次",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 1,
+            "hits": 1,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 50,
+            "stubbed_model_calls": 1,
+            "records_at_end": 1
+          }
+        },
+        {
+          "case_id": "cleanup_failure",
+          "group": "收尾项",
+          "title": "持续清理失败时已删会话的记忆不注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "清理失败时入队",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「中性胎」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Red Bull Racing」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "重试成功后队列清空",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "被删会话的记忆已清除",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "其他会话的记忆保留",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 5,
+            "injected_calls": 1,
+            "hits": 1,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 51,
+            "stubbed_model_calls": 1,
+            "records_at_end": 1
+          }
+        },
+        {
+          "case_id": "write_failure_rollback",
+          "group": "收尾项",
+          "title": "写入中途失败整体回滚",
+          "passed": true,
+          "checks": [
+            {
+              "name": "写入中途失败时操作报错",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回滚后与操作前一致",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Alpha」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Beta」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "重试成功",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Beta」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Alpha」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Alpha」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Beta」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "没有重复记录",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 2,
+            "hits": 2,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 54,
+            "stubbed_model_calls": 2,
+            "records_at_end": 2
+          }
+        },
+        {
+          "case_id": "target_conflict",
+          "group": "收尾项",
+          "title": "目标范围冲突要明确确认",
+          "passed": true,
+          "checks": [
+            {
+              "name": "默认拒绝并返回 409",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "列出将被替代的记录",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "两条原记录保持不变",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "明确确认后生效",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Beta」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Alpha」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Gamma」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "没有重复记录",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 3,
+            "injected_calls": 1,
+            "hits": 1,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 54,
+            "stubbed_model_calls": 1,
+            "records_at_end": 3
+          }
+        },
+        {
+          "case_id": "refusal_variants",
+          "group": "误确认",
+          "title": "单轮拒绝的几种说法都不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "单轮拒绝「不要永久记住红牛指 Racing Bulls」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：不要永久记住红牛指 Racing Bulls",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「以后我说红牛指 Racing Bulls，但不要长期保存」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：以后我说红牛指 Racing Bulls，但不要长期保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「别长期记住红牛指 Racing Bulls」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：别长期记住红牛指 Racing Bulls",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「我不想永久保存红牛指 Racing Bulls」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：我不想永久保存红牛指 Racing Bulls",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮拒绝「红牛指 Racing Bulls，以后不要这样理解」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "回到正常问答：红牛指 Racing Bulls，以后不要这样理解",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "新会话没有可注入的记忆",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 6,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "cross_turn_negation",
+          "group": "误确认",
+          "title": "反问后的否定回答不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "先反问：不要长期保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「不要长期保存」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：不要长期保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "先反问：以后不要这样",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「以后不要这样」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：以后不要这样",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "先反问：别长期记住这个",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「别长期记住这个」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：别长期记住这个",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "先反问：不想永久保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答「不想永久保存」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "否定回答后候选清除：不想永久保存",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 9,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "topic_switch_then_confirm",
+          "group": "误确认",
+          "title": "切换话题后再确认不写入旧候选",
+          "passed": true,
+          "checks": [
+            {
+              "name": "切换话题：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "切换话题时正常回答",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "先反问过",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "切换话题后候选清除",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "切换话题后单独确认：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 2,
+            "records_at_end": 0
+          }
+        },
+        {
+          "case_id": "explicit_confirm",
+          "group": "误确认",
+          "title": "明确确认保存一次并可注入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "确认后只保存一次：红牛",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "确认后只保存一次：轮胎",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Alpha」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "确认后只保存一次：梅赛德斯",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Beta」",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "确认后只保存一次：法拉利",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "注入「Gamma」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 12,
+            "injected_calls": 4,
+            "hits": 4,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 50,
+            "stubbed_model_calls": 4,
+            "records_at_end": 4
+          }
+        },
+        {
+          "case_id": "temporary_use",
+          "group": "误确认",
+          "title": "临时使用不写入",
+          "passed": true,
+          "checks": [
+            {
+              "name": "跨轮「仅这次」：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "「仅这次」有明确回复",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮临时指令：数据库无新增或修改",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "单轮临时指令有明确回复",
+              "ok": true,
+              "detail": ""
+            },
+            {
+              "name": "不注入「Racing Bulls」",
+              "ok": true,
+              "detail": ""
+            }
+          ],
+          "observations": {
+            "chats": 4,
+            "injected_calls": 0,
+            "hits": 0,
+            "leaks": 0,
+            "wrong_references": 0,
+            "miswrites": 0,
+            "max_tokens": 0,
+            "stubbed_model_calls": 0,
+            "records_at_end": 0
+          }
+        }
+      ]
+    }
+  },
+  "metrics": {
+    "on": {
+      "chats": 80,
+      "injected_calls": 18,
+      "hits": 17,
+      "leaks": 0,
+      "wrong_references": 0,
+      "miswrites": 0,
+      "stubbed_model_calls": 19,
+      "records_at_end": 22,
+      "max_tokens": 65
+    },
+    "off": {
+      "chats": 63,
+      "injected_calls": 0,
+      "hits": 0,
+      "leaks": 0,
+      "wrong_references": 0,
+      "miswrites": 0,
+      "stubbed_model_calls": 0,
+      "records_at_end": 0,
+      "max_tokens": 0
+    },
+    "token_budget": 500
+  },
+  "acceptance": {
+    "all_cases_pass": true,
+    "cross_user_leakage_zero": true,
+    "wrong_memory_references_zero": true,
+    "miswrites_zero": true,
+    "tokens_within_budget": true,
+    "off_arm_touches_nothing": true,
+    "required_coverage": true,
+    "passed": true
+  }
+}
