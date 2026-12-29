@@ -366,6 +366,162 @@ def test_ordinary_questions_are_not_corrections():
         check(f"不落库：{prompt}", store.list_memories(ALICE) == [])
 
 
+# ---- 6. 跨轮确认纠正内容（M1-4l）----
+
+def _with_client(content):
+    """把纠正抽取用的模型换成替身，返回（原函数，替身）。"""
+    client = _FakeClient(content)
+    original = correction_intake.get_client
+    correction_intake.get_client = lambda: client
+    return original, client
+
+
+def test_cross_turn_confirmation():
+    print("test_cross_turn_confirmation")
+    owner = "client_cross_turn"
+    original, client = _with_client('{"is_correction": false}')
+    try:
+        reply1, _ = _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_A")
+        check("第 1 轮先反问", "以后" in reply1 and "这一次" in reply1, reply1)
+        check("第 1 轮不落库", store.list_memories(owner) == [])
+        check("候选按用户与会话暂存", correction_intake.peek_pending(owner, "sess_A") is not None)
+        check("其他会话没有候选", correction_intake.peek_pending(owner, "sess_B") is None)
+        check("其他用户没有候选", correction_intake.peek_pending("someone_else", "sess_A") is None)
+
+        _, agents_other = _chat("以后都这样", owner_id=owner, session_id="sess_B")
+        check("其他会话的「以后都这样」确认不了候选",
+              store.list_memories(owner) == [] and "race_context" in agents_other, str(agents_other))
+        check("候选仍在", correction_intake.peek_pending(owner, "sess_A") is not None)
+        calls_before = client.calls
+
+        reply2, _ = _chat("以后都这样", owner_id=owner, session_id="sess_A")
+        records = store.list_memories(owner)
+        check("确认后只写入一条",
+              len(records) == 1 and records[0]["entity"] == "红牛"
+              and records[0]["value"] == "Racing Bulls", str(records))
+        check("沿用原属性并生效", records[0]["attribute"] == "指代" and records[0]["status"] == ACTIVE)
+        check("记录来源会话", records[0]["source_session_id"] == "sess_A")
+        check("原话带上用户的确认", records[0]["utterance"] == "红牛指 Racing Bulls（用户确认：以后都这样）",
+              str(records[0]["utterance"]))
+        check("回复确认已记住", "已记住" in reply2, reply2)
+        check("确认这轮不调用模型", client.calls == calls_before, str(client.calls))
+        check("候选已清除", correction_intake.peek_pending(owner, "sess_A") is None)
+
+        _chat("以后都这样", owner_id=owner, session_id="sess_A")
+        check("重复回答不新增记录", len(store.list_memories(owner)) == 1)
+    finally:
+        correction_intake.get_client = original
+
+
+def test_cross_turn_scope_temporary_cancel_and_ambiguous():
+    print("test_cross_turn_scope_temporary_cancel_and_ambiguous")
+    owner = "client_cross_turn_2"
+    original, _ = _with_client('{"is_correction": false}')
+    try:
+        _chat("2026 年红牛指 Racing Bulls", owner_id=owner, session_id="sess_S")
+        _chat("以后都这样", owner_id=owner, session_id="sess_S")
+        records = store.list_memories(owner)
+        check("确认后沿用原范围", len(records) == 1 and records[0]["scope"] == {"season": 2026}, str(records))
+
+        _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_T")
+        reply, _ = _chat("仅这次", owner_id=owner, session_id="sess_T")
+        check("「仅这次」不写长期记忆", len(store.list_memories(owner)) == 1, str(store.list_memories(owner)))
+        check("「仅这次」有明确回复", "不会写进长期记忆" in reply, reply)
+        check("「仅这次」后候选已清除", correction_intake.peek_pending(owner, "sess_T") is None)
+
+        _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_C")
+        reply, _ = _chat("取消", owner_id=owner, session_id="sess_C")
+        check("「取消」不写长期记忆", len(store.list_memories(owner)) == 1)
+        check("「取消」有明确回复", "不记" in reply, reply)
+        check("「取消」后候选已清除", correction_intake.peek_pending(owner, "sess_C") is None)
+
+        _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_X")
+        reply, _ = _chat("以后都这样，但这次先这样", owner_id=owner, session_id="sess_X")
+        check("说不清时再问一次", "以后" in reply and "这一次" in reply, reply)
+        check("说不清时不落库", len(store.list_memories(owner)) == 1)
+        check("说不清时候选仍在", correction_intake.peek_pending(owner, "sess_X") is not None)
+
+        _chat("轮胎指中性胎", owner_id=owner, session_id="sess_N")
+        _, agents = _chat("分析 2026 摩纳哥", owner_id=owner, session_id="sess_N")
+        check("新消息照常进问答", "race_context" in agents, str(agents))
+        check("新消息不清掉候选", correction_intake.peek_pending(owner, "sess_N") is not None)
+        _chat("以后都这样", owner_id=owner, session_id="sess_N")
+        check("之后仍可确认", len(store.list_memories(owner)) == 2, str(store.list_memories(owner)))
+
+        _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_R")
+        _chat("以后红牛指 Racing Bulls", owner_id=owner, session_id="sess_R")
+        check("重新说一遍按新纠正处理并覆盖候选",
+              correction_intake.peek_pending(owner, "sess_R") is None
+              and len(store.list_memories(owner)) == 2, str(store.list_memories(owner)))
+    finally:
+        correction_intake.get_client = original
+
+
+def test_cross_turn_fact_confirmation():
+    print("test_cross_turn_fact_confirmation")
+    owner = "client_cross_turn_3"
+    original_client, _ = _with_client(
+        '{"is_correction": true, "entity": "Monaco Grand Prix", "attribute": "round", '
+        '"value": "6", "kind": "fact", "intent": "unknown", "scope": {"season": 2026}}'
+    )
+    original_verify = fact_verifier.verify
+    calls = {"n": 0}
+
+    async def verify_ok(entity, attribute, value, scope=None):
+        calls["n"] += 1
+        evidence = {
+            "tool": "lookup_race", "source": "Jolpica 赛历", "called_at": "2026-12-18T10:00:00",
+            "params": {"season": 2026},
+            "result": {"found": True, "season": 2026, "round": 6, "race_name": "Monaco Grand Prix"},
+        }
+        check_spec = {
+            "entity": {"path": "race_name", "equals": "Monaco Grand Prix"},
+            "attribute": {"path": "round"},
+            "value": {"path": "round", "equals": 6},
+            "scope": [{"key": "season", "path": "season", "equals": 2026}],
+        }
+        return fact_verifier.VerifiedFact(
+            entity="Monaco Grand Prix", attribute="round", value=6, scope={"season": 2026},
+            evidence=evidence, evidence_check=check_spec,
+        ), ""
+
+    fact_verifier.verify = verify_ok
+    try:
+        reply1, _ = _chat("2026 摩纳哥其实是第 6 站", owner_id=owner, session_id="sess_F")
+        check("事实意图不明也先反问", "以后" in reply1 and store.list_memories(owner) == [], reply1)
+        _chat("以后都这样", owner_id=owner, session_id="sess_F")
+        records = store.list_memories(owner)
+        check("确认后经服务端核验写入",
+              len(records) == 1 and records[0]["kind"] == store.KIND_FACT
+              and records[0]["evidence"]["tool"] == "lookup_race", str(records))
+        check("只核验一次", calls["n"] == 1, str(calls["n"]))
+    finally:
+        correction_intake.get_client = original_client
+        fact_verifier.verify = original_verify
+
+
+def test_pending_candidate_expires():
+    print("test_pending_candidate_expires")
+    owner = "client_cross_turn_4"
+    correction = correction_intake.Correction(entity="红牛", attribute="指代", value="Racing Bulls")
+    check("暂存成功", correction_intake.remember_pending(owner, "sess_E", correction, "红牛指 Racing Bulls"))
+    check("可取回", correction_intake.peek_pending(owner, "sess_E") is not None)
+
+    original_time = correction_intake.time
+
+    class _Later:
+        @staticmethod
+        def monotonic():
+            return original_time.monotonic() + correction_intake.PENDING_TTL_SECONDS + 1
+
+    correction_intake.time = _Later
+    try:
+        check("过期后取不到", correction_intake.peek_pending(owner, "sess_E") is None)
+    finally:
+        correction_intake.time = original_time
+    check("没有会话就不暂存", correction_intake.remember_pending(owner, None, correction, "x") is False)
+
+
 TESTS = (
     test_rule_detection,
     test_model_fallback,
@@ -377,12 +533,17 @@ TESTS = (
     test_refusal_is_never_saved,
     test_entity_is_stored_cleanly,
     test_ordinary_questions_are_not_corrections,
+    test_cross_turn_confirmation,
+    test_cross_turn_scope_temporary_cancel_and_ambiguous,
+    test_cross_turn_fact_confirmation,
+    test_pending_candidate_expires,
 )
 
 
 def run_isolated(fn) -> None:
     original_db = store.DB_PATH
     original_env = os.environ.get("F1_MEMORY_LONG_TERM")
+    correction_intake._pending.clear()  # 待确认候选是进程内状态，用例之间不带过去
     with tempfile.TemporaryDirectory() as tmp:
         store.DB_PATH = Path(tmp) / "test_intake.db"
         os.environ["F1_MEMORY_LONG_TERM"] = "on"

@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 
 from ..config import LLM_MODEL
@@ -95,6 +96,83 @@ class Correction:
     intent: str = UNKNOWN
     scope: dict = field(default_factory=dict)
     source: str = "rule"   # rule / model
+
+
+# ---- 跨轮确认（M1-4l）----
+# 意图不明时先反问「以后都这样，还是只是这一次」，把待确认内容按（用户，会话）暂存，
+# 等用户下一句回答。进程内保存、有有效期；处理后清除，其他会话不能确认。
+
+CANCEL = "cancel"
+AMBIGUOUS = "ambiguous"
+
+PENDING_TTL_SECONDS = 600
+_PENDING_MAX = 200
+_pending: dict[tuple[str, str], tuple[Correction, str, float]] = {}
+
+
+def _expire_pending() -> None:
+    now = time.monotonic()
+    for key in [k for k, entry in _pending.items() if now - entry[2] > PENDING_TTL_SECONDS]:
+        _pending.pop(key, None)
+
+
+def remember_pending(owner_id, session_id, correction: Correction, prompt: str) -> bool:
+    """暂存一条待确认的纠正。没有归属或会话就不暂存（没法按会话隔离）。"""
+    if not (owner_id or "").strip() or not (session_id or "").strip():
+        return False
+    _expire_pending()
+    if len(_pending) >= _PENDING_MAX:
+        oldest = min(_pending, key=lambda key: _pending[key][2])
+        _pending.pop(oldest, None)
+    _pending[(str(owner_id), str(session_id))] = (correction, prompt or "", time.monotonic())
+    return True
+
+
+def peek_pending(owner_id, session_id) -> tuple[Correction, str] | None:
+    """某位用户某个会话的待确认内容（纠正 + 用户当时的原话）；没有或已过期返回 None。"""
+    key = (str(owner_id or ""), str(session_id or ""))
+    entry = _pending.get(key)
+    if entry is None:
+        return None
+    correction, prompt, stamp = entry
+    if time.monotonic() - stamp > PENDING_TTL_SECONDS:
+        _pending.pop(key, None)
+        return None
+    return correction, prompt
+
+
+def clear_pending(owner_id, session_id) -> None:
+    _pending.pop((str(owner_id or ""), str(session_id or "")), None)
+
+
+# 只认短句回答；带赋值结构、分析请求或疑问词的句子按新消息处理
+MAX_REPLY_LEN = 24
+_REPLY_PERMANENT_MARKERS = ("以后", "一直", "永久", "永远", "长期", "记住", "都这样", "都这么", "默认", "从此")
+_REPLY_TEMPORARY_MARKERS = ("这次", "本次", "暂时", "临时", "仅此", "今天", "这一场", "这场")
+
+
+def classify_reply(prompt: str) -> str | None:
+    """有待确认的纠正时，判断这句话是不是对「以后都这样，还是只是这一次」的回答。
+
+    返回 permanent / temporary / cancel / ambiguous；不是回答则返回 None。
+    """
+    text = (prompt or "").strip()
+    if not text or len(text) > MAX_REPLY_LEN or "再说" in text:
+        return None
+    if (_ASSIGN_RE.search(text) or any(m in text for m in _ANALYSIS_MARKERS)
+            or any(m in text for m in _QUESTION_MARKERS)):
+        return None
+    if is_refusal(text) or any(m in text for m in ("算了", "不用了", "不要了")):
+        return CANCEL
+    permanent = any(m in text for m in _REPLY_PERMANENT_MARKERS)
+    temporary = any(m in text for m in _REPLY_TEMPORARY_MARKERS)
+    if permanent and temporary:
+        return AMBIGUOUS
+    if permanent:
+        return PERMANENT
+    if temporary:
+        return TEMPORARY
+    return None
 
 
 def is_refusal(text: str) -> bool:

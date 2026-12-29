@@ -187,8 +187,32 @@ async def handle_prompt(
         from ..memory import correction_intake
 
         if long_term_memory_enabled():
+            # 上一轮问过「以后都这样，还是只是这一次」时，这句回答先按待确认内容处理（M1-4l）
+            pending = correction_intake.peek_pending(owner_id, session_id)
+            if pending is not None:
+                verdict = correction_intake.classify_reply(prompt)
+                if verdict is not None:
+                    # 先清候选再处理：同一句「以后都这样」不会被确认两次
+                    correction_intake.clear_pending(owner_id, session_id)
+                    pending_correction, original_prompt = pending
+                    if verdict == correction_intake.CANCEL:
+                        async for event in _memory_events("好的，不记。"):
+                            yield event
+                        return
+                    from dataclasses import replace
+
+                    if verdict == correction_intake.AMBIGUOUS:
+                        confirmed = replace(pending_correction, intent=correction_intake.UNKNOWN)
+                        said = original_prompt
+                    else:
+                        confirmed = replace(pending_correction, intent=verdict)
+                        said = f"{original_prompt}（用户确认：{prompt}）"
+                    async for event in _handle_correction(confirmed, said, owner_id, session_id):
+                        yield event
+                    return
             correction = await correction_intake.detect(prompt)
             if correction is not None:
+                correction_intake.clear_pending(owner_id, session_id)  # 新的纠正覆盖旧候选
                 async for event in _handle_correction(correction, prompt, owner_id, session_id):
                     yield event
                 return
@@ -588,11 +612,14 @@ async def _handle_correction(correction, prompt: str, owner_id: str, session_id:
     from ..memory import fact_verifier
     from ..memory import long_term_store as memory_store
     from ..memory import write_guard as memory_guard
+    from ..memory import correction_intake
     from ..memory.correction_intake import TEMPORARY, UNKNOWN
 
     if correction.intent == TEMPORARY:
         reply = "这次的说法我只按本次对话处理，不会写进长期记忆。"
     elif correction.intent == UNKNOWN:
+        # 先把待确认内容按（用户，会话）暂存，等用户下一句回答（M1-4l）
+        correction_intake.remember_pending(owner_id, session_id, correction, prompt)
         reply = (
             f"你是说以后「{correction.entity}」都这样理解，还是只是这一次？"
             "确认后我再记下来。"
@@ -606,9 +633,8 @@ async def _handle_correction(correction, prompt: str, owner_id: str, session_id:
             verified, reason = await fact_verifier.verify(entity, attribute, value, scope)
             if verified is None:
                 reply = f"这条比赛事实没能核实（{reason}），我没有写入。"
-                yield {"type": "agent_start", "agent": "scope_guard", "label": "记忆"}
-                yield {"type": "agent_text", "agent": "scope_guard", "delta": reply}
-                yield {"type": "agent_complete", "agent": "scope_guard"}
+                async for event in _memory_events(reply):
+                    yield event
                 return
             entity, attribute, value, scope = (
                 verified.entity, verified.attribute, verified.value, verified.scope,
@@ -637,6 +663,12 @@ async def _handle_correction(correction, prompt: str, owner_id: str, session_id:
                 "新会话里也会这样理解。"
             )
 
+    async for event in _memory_events(reply):
+        yield event
+
+
+async def _memory_events(reply: str):
+    """记忆相关的固定回复：只走 scope_guard，不进常规路由与 Agent。"""
     yield {"type": "agent_start", "agent": "scope_guard", "label": "记忆"}
     yield {"type": "agent_text", "agent": "scope_guard", "delta": reply}
     yield {"type": "agent_complete", "agent": "scope_guard"}
