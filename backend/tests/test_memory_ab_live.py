@@ -69,6 +69,9 @@ def test_isolated_restores_environment():
     print("test_isolated_restores_environment")
     original_db = store.DB_PATH
     original_env = os.environ.get("F1_MEMORY_LONG_TERM")
+    # 生产库路径不该被这个测试碰到：记下它原本是否存在
+    existed = original_db.exists()
+    stamp = original_db.stat().st_mtime_ns if existed else None
     with live._isolated(True):
         check("开关打开", os.environ["F1_MEMORY_LONG_TERM"] == "on")
         check("临时库", store.DB_PATH != original_db)
@@ -77,7 +80,9 @@ def test_isolated_restores_environment():
         check("写入落在临时库", len(store.list_memories(live.ALICE)) == 1)
     check("路径恢复", store.DB_PATH == original_db)
     check("开关恢复", os.environ.get("F1_MEMORY_LONG_TERM") == original_env)
-    check("临时库已清理", store.list_memories(live.ALICE) == [])
+    check("没有创建生产库", original_db.exists() == existed)
+    if existed:
+        check("生产库未被改动", original_db.stat().st_mtime_ns == stamp)
 
 
 def _fake_turn(prompt, session, timeout):
