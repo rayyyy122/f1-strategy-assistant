@@ -7,6 +7,10 @@
 - 规则判不出来（复杂表达、比赛事实）时，才让模型抽取结构化字段；
 - 意图：永久 → 交给写入校验；临时 → 不落库；不明 → 先澄清。
 
+M1-4h：明确拒绝保存的话（「不要记住…」「别记…」「取消保存」）规则和模型都不碰；
+不带问号的普通提问（「这次红牛打算几停」「这次红牛指的是哪支车队」）不进纠正识别；
+实体抽取去掉「以后我说的」「2026 年」这类前缀，肯定例存成「红牛」。
+
 只做识别，不写库；写入仍走 write_guard.submit_correction。
 """
 
@@ -31,18 +35,40 @@ UNKNOWN = "unknown"
 
 _PERMANENT_MARKERS = ("以后", "一直", "永久", "记住", "默认", "从此")
 _TEMP_MARKERS = ("这次", "本次", "暂时", "今天", "这一场", "这场", "先按")
-_QUESTION_MARKERS = ("？", "?", "吗", "谁", "什么", "怎么", "如何", "为什么")
+_QUESTION_MARKERS = (
+    "？", "?", "吗", "谁", "什么", "怎么", "如何", "为什么",
+    # 不带问号的疑问句（M1-4h）：哪支车队、几停、多少圈、是否……
+    "哪", "几", "多少", "是否", "能不能", "可不可以", "有没有", "多久", "何时", "什么时候",
+)
 _ANALYSIS_MARKERS = ("分析", "复盘", "介绍", "预测", "对比", "查一下", "帮我看", "看看")
 
-_ENTITY_PREFIXES = (
+# 长前缀在前：否则「以后我说」会先命中，把「以后我说的红牛」截成「的红牛」（M1-4h）
+_ENTITY_PREFIXES = tuple(sorted((
     "以后我说", "以后我说的", "以后", "我说", "我说的", "我指", "请记住", "帮我记住",
     "记住", "默认", "这次", "本次", "暂时", "今天", "这一场", "这场", "先按",
+), key=len, reverse=True))
+
+# 实体前面常带的范围词与虚词；范围本身由 _scope_of 单独抽取
+_LEADING_SCOPE_RE = re.compile(r"^(?:(?:19|20)\d{2}\s*(?:年|赛季)?\s*|第\s*\d+\s*站\s*|[rR]\d+\s*)+")
+_LEADING_FILLERS = ("把", "将", "关于", "至于")
+
+# 明确拒绝保存（M1-4h）：否定词 + 记忆动词，或直接要求忘掉 / 删除 / 作废。
+# 「特别记住」「识别记录」里的「别」不是否定，所以对「别」排除了常见组词的前一个字；
+# 「别忘记记住」是要求记住，所以「忘记」前面有「别 / 不要」时不算拒绝。
+_REFUSAL_RE = re.compile(
+    r"(?:不要|不需要|不用|无需|甭|不许|禁止|没有|(?<![特识区分告差性别级类个])别|没|不)\s*"
+    r"(?:再|去|帮我|给我|替我|把它|把这条|把这条记忆|把这条记录)?\s*"
+    r"(?:记住|记下|记录|记|保存|存入|存下|存|写入|留着|留)"
+    r"|(?:(?<!别)(?<!不要)忘记|忘掉|删掉|删除|撤销|取消|作废|不算数)\s*"
+    r"(?:这条|这个|那条|之前那条|记忆|记录|偏好|它)?"
 )
 
-# 实体与值都允许含空格（英文名如 Red Bull Racing），只在标点处截断
+# 实体与值都允许含空格（英文名如 Red Bull Racing），只在标点处截断。
+# 单字动词要防组词误命中：「打算」里的「算」不是赋值，「指定 / 指标」里的「指」也不是。
 _ASSIGN_RE = re.compile(
     r"(?P<entity>[^，。；,;、？！?!]{1,20}?)\s*[，,]?\s*"
-    r"(?:指代|指的是|是指|指|代表|算作|算|改成|理解为|当作)\s*"
+    r"(?:指代|指的是|是指|指(?!定|令|标|数|责|望|导|出|示|挥|派|南|针|向|点|明|正|使|引)|"
+    r"代表|算作|(?<!打)算|改成|理解为|当作)\s*"
     r"(?P<value>[^，。；,;、？！?!]{1,40})"
 )
 
@@ -52,7 +78,8 @@ _SYSTEM_PROMPT = """你是长期记忆纠正抽取器。判断用户这句话是
 {"is_correction": true, "entity": "", "attribute": "", "value": "", "kind": "preference", "intent": "permanent", "scope": {}}
 
 规则：
-- 只是提问、分析请求或闲聊 → {"is_correction": false}
+- 只是提问、分析请求或闲聊 → {"is_correction": false}（没有问号也算，例如「这次红牛指的是哪支车队」）
+- 用户在拒绝保存（不要记、别记、取消、忘掉、作废等）→ {"is_correction": false}
 - attribute：别名叫法填「指代」；比赛事实填规范键（round、points、team_name、driver_name、length_km 等）
 - kind：个人叫法/习惯 → preference；客观赛事数据 → fact
 - intent：以后/一直/记住 → permanent；这次/暂时/今天 → temporary；看不出 → unknown
@@ -70,15 +97,29 @@ class Correction:
     source: str = "rule"   # rule / model
 
 
+def is_refusal(text: str) -> bool:
+    """这句话是否在明确拒绝保存（M1-4h）。"""
+    return bool(_REFUSAL_RE.search(text or ""))
+
+
 def _strip_prefixes(text: str) -> str:
+    """去掉实体前面的范围词、虚词与「我说 / 以后」这类前缀，只留实体本身。"""
     out = (text or "").strip()
-    changed = True
-    while changed:
-        changed = False
+    for _ in range(8):
+        before = out
+        out = _LEADING_SCOPE_RE.sub("", out).strip()
         for prefix in _ENTITY_PREFIXES:
             if out.startswith(prefix) and len(out) > len(prefix):
                 out = out[len(prefix):].strip()
-                changed = True
+                break
+        for filler in _LEADING_FILLERS:
+            if out.startswith(filler) and len(out) > len(filler):
+                out = out[len(filler):].strip()
+                break
+        if out.startswith("的") and len(out) > 1:
+            out = out[1:].strip()
+        if out == before:
+            break
     return out
 
 
@@ -106,19 +147,17 @@ def _scope_of(prompt: str) -> dict:
 def looks_like_correction(prompt: str) -> bool:
     """便宜的预筛：像纠正才值得花一次模型调用。"""
     text = (prompt or "").strip()
-    if not text:
+    if not text or is_refusal(text):
         return False
     if any(m in text for m in _ANALYSIS_MARKERS) or any(m in text for m in _QUESTION_MARKERS):
         return False
-    return bool(_ASSIGN_RE.search(text)) or any(
-        m in text for m in ("指", "是", "记住", "以后", "这次", "暂时")
-    )
+    return bool(_ASSIGN_RE.search(text)) or any(m in text for m in ("指", "是", "记住", "以后"))
 
 
 def detect_by_rule(prompt: str) -> Correction | None:
     """规则识别：只认别名叫法这类纠正。"""
     text = (prompt or "").strip()
-    if not text or any(m in text for m in _ANALYSIS_MARKERS):
+    if not text or is_refusal(text) or any(m in text for m in _ANALYSIS_MARKERS):
         return None
     if any(m in text for m in _QUESTION_MARKERS):
         return None
@@ -210,6 +249,8 @@ async def detect_by_model(prompt: str) -> Correction | None:
 
 async def detect(prompt: str) -> Correction | None:
     """识别一句话是否是明确纠正；不是则返回 None。"""
+    if is_refusal(prompt):
+        return None  # 明确拒绝保存：规则和模型都不碰（M1-4h）
     rule = detect_by_rule(prompt)
     if rule is not None:
         return rule

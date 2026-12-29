@@ -279,6 +279,93 @@ def test_update_ignores_client_evidence():
         fact_verifier.verify = original
 
 
+# ---- 5. 拒绝保存、实体抽取与普通提问（M1-4h）----
+
+def test_refusal_is_never_saved():
+    print("test_refusal_is_never_saved")
+    # 就算模型一口咬定这是纠正，也不该落库
+    refusing_model = (
+        '{"is_correction": true, "entity": "红牛", "attribute": "指代", '
+        '"value": "Racing Bulls", "kind": "preference", "intent": "permanent"}'
+    )
+    for prompt in (
+        "不要记住红牛指 Racing Bulls",
+        "别记红牛指 Racing Bulls",
+        "不用记住红牛指 Racing Bulls",
+        "不需要记住红牛指 Racing Bulls",
+        "不记红牛指 Racing Bulls",
+        "红牛指 Racing Bulls，别保存",
+        "红牛指 Racing Bulls，不用写入",
+        "红牛指 Racing Bulls，取消保存",
+        "把红牛指 Racing Bulls 这条删掉",
+        "红牛指 Racing Bulls，忘掉这条",
+        "红牛指 Racing Bulls，这条作废",
+    ):
+        client = _FakeClient(refusing_model)
+        correction, used = run_detect(prompt, client)
+        check(f"规则不识别：{prompt}", correction_intake.detect_by_rule(prompt) is None)
+        check(f"不调用模型：{prompt}", used.calls == 0, str(used.calls))
+        check(f"整体不识别为纠正：{prompt}", correction is None, str(correction))
+
+    _, agents = _chat("不要记住红牛指 Racing Bulls")
+    check("拒绝保存时不写入", store.list_memories(ALICE) == [])
+    check("拒绝保存时回到正常问答", "race_context" in agents, str(agents))
+
+
+def test_entity_is_stored_cleanly():
+    print("test_entity_is_stored_cleanly")
+    for prompt in (
+        "以后我说的红牛指 Red Bull Racing",
+        "以后我说红牛，指的是 Red Bull Racing",
+        "我说的红牛指 Red Bull Racing",
+        "2026 年以后红牛指 Red Bull Racing",
+        "以后的红牛指 Red Bull Racing",
+        "把红牛改成 Red Bull Racing",
+    ):
+        rule = correction_intake.detect_by_rule(prompt)
+        check(f"实体存为「红牛」：{prompt}", rule is not None and rule.entity == "红牛", str(rule))
+
+    emphasised = correction_intake.detect_by_rule("以后我说红牛，指的是 Red Bull Racing，特别记住")
+    check("「特别记住」是强调不是拒绝",
+          emphasised is not None and emphasised.entity == "红牛"
+          and emphasised.intent == correction_intake.PERMANENT, str(emphasised))
+
+    scoped = correction_intake.detect_by_rule("2026 年以后红牛指 Red Bull Racing")
+    check("带年份时范围仍抽出来", scoped is not None and scoped.scope.get("season") == 2026, str(scoped))
+
+    _chat("以后我说的红牛指 Red Bull Racing")
+    records = store.list_memories(ALICE)
+    check("落库一条且实体是「红牛」", len(records) == 1 and records[0]["entity"] == "红牛", str(records))
+    check("新会话问「分析红牛的策略」可命中",
+          [r["value"] for r in retrieval.retrieve(
+              ALICE, "分析红牛的策略", mode="quick_question").records] == ["Red Bull Racing"])
+
+
+def test_ordinary_questions_are_not_corrections():
+    print("test_ordinary_questions_are_not_corrections")
+    wrong_model = (
+        '{"is_correction": true, "entity": "红牛", "attribute": "指代", '
+        '"value": "X", "kind": "preference", "intent": "temporary"}'
+    )
+    for prompt in (
+        "这次红牛打算几停",
+        "这次红牛指的是哪支车队",
+        "这次红牛打算进站",
+        "红牛指定了谁",
+        "2026 摩纳哥是第几站",
+    ):
+        client = _FakeClient(wrong_model)
+        correction, used = run_detect(prompt, client)
+        check(f"规则不识别：{prompt}", correction_intake.detect_by_rule(prompt) is None)
+        check(f"不调用模型：{prompt}", used.calls == 0, str(used.calls))
+        check(f"整体不识别为纠正：{prompt}", correction is None, str(correction))
+
+    for prompt in ("这次红牛打算几停", "这次红牛指的是哪支车队"):
+        _, agents = _chat(prompt)
+        check(f"交给正常问答：{prompt}", "race_context" in agents, str(agents))
+        check(f"不落库：{prompt}", store.list_memories(ALICE) == [])
+
+
 TESTS = (
     test_rule_detection,
     test_model_fallback,
@@ -287,6 +374,9 @@ TESTS = (
     test_chat_fact_verification,
     test_switch_off_and_unknown_owner,
     test_update_ignores_client_evidence,
+    test_refusal_is_never_saved,
+    test_entity_is_stored_cleanly,
+    test_ordinary_questions_are_not_corrections,
 )
 
 
