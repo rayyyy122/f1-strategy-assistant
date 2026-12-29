@@ -210,6 +210,9 @@ async def handle_prompt(
                     async for event in _handle_correction(confirmed, said, owner_id, session_id):
                         yield event
                     return
+                # 不是对澄清问题的回答：按切换话题处理，旧候选作废，
+                # 之后单独回复「以后都这样」不能再确认它（M1-4n）
+                correction_intake.clear_pending(owner_id, session_id)
             correction = await correction_intake.detect(prompt)
             if correction is not None:
                 correction_intake.clear_pending(owner_id, session_id)  # 新的纠正覆盖旧候选

@@ -53,15 +53,27 @@ _ENTITY_PREFIXES = tuple(sorted((
 _LEADING_SCOPE_RE = re.compile(r"^(?:(?:19|20)\d{2}\s*(?:年|赛季)?\s*|第\s*\d+\s*站\s*|[rR]\d+\s*)+")
 _LEADING_FILLERS = ("把", "将", "关于", "至于")
 
-# 明确拒绝保存（M1-4h）：否定词 + 记忆动词，或直接要求忘掉 / 删除 / 作废。
+# 明确拒绝保存（M1-4h / M1-4n）：否定词 + 记忆动词，或直接要求忘掉 / 删除 / 作废。
+# 否定词和动词之间允许夹着「永久 / 长期 / 一直」这类修饰词（M1-4n：「不要永久记住」
+# 「不要长期保存」），并补上「不想 / 不打算 / 千万别」与「不要这样（理解）」。
 # 「特别记住」「识别记录」里的「别」不是否定，所以对「别」排除了常见组词的前一个字；
 # 「别忘记记住」是要求记住，所以「忘记」前面有「别 / 不要」时不算拒绝。
+_NEGATION = (
+    r"(?:不要|不需要|不用|无需|不想|不打算|没打算|并不|千万别|甭|不许|禁止|没有|"
+    r"(?<![特识区分告差性别级类个])别|没|不)"
+)
+_NEGATION_GAP = (
+    r"(?:\s*(?:再|去|帮我|给我|替我|把它|把这条|把这条记忆|把这条记录|永久|长期|一直|永远|"
+    r"暂时|先|马上|都|自动|这样|这么|那样|那么)\s*)*"
+)
+_MEMORY_VERB = r"(?:记住|记下|记录|记|保存|存入|存下|存|写入|留着|留)"
 _REFUSAL_RE = re.compile(
-    r"(?:不要|不需要|不用|无需|甭|不许|禁止|没有|(?<![特识区分告差性别级类个])别|没|不)\s*"
-    r"(?:再|去|帮我|给我|替我|把它|把这条|把这条记忆|把这条记录)?\s*"
-    r"(?:记住|记下|记录|记|保存|存入|存下|存|写入|留着|留)"
-    r"|(?:(?<!别)(?<!不要)忘记|忘掉|删掉|删除|撤销|取消|作废|不算数)\s*"
-    r"(?:这条|这个|那条|之前那条|记忆|记录|偏好|它)?"
+    _NEGATION + _NEGATION_GAP + _MEMORY_VERB
+    # 「以后不要这样」「不要这样理解」：否定 + 指代词，到分句结束为止
+    + r"|(?:不要|别|不用|不需要|不想|甭|不许)\s*(?:再|都|一直|永远|永久|长期)?\s*"
+    + r"(?:这样|这么|那样|那么)\s*(?:理解|处理|叫|称呼|指|算|认为)?(?=[，。；,;、！!？?\s]|$)"
+    + r"|(?:(?<!别)(?<!不要)忘记|忘掉|删掉|删除|撤销|取消|作废|不算数)\s*"
+    + r"(?:这条|这个|那条|之前那条|记忆|记录|偏好|它)?"
 )
 
 # 实体与值都允许含空格（英文名如 Red Bull Racing），只在标点处截断。
@@ -80,7 +92,7 @@ _SYSTEM_PROMPT = """你是长期记忆纠正抽取器。判断用户这句话是
 
 规则：
 - 只是提问、分析请求或闲聊 → {"is_correction": false}（没有问号也算，例如「这次红牛指的是哪支车队」）
-- 用户在拒绝保存（不要记、别记、取消、忘掉、作废等）→ {"is_correction": false}
+- 用户在拒绝保存（不要记、别记、不要长期保存、不要永久记住、以后不要这样、取消、忘掉、作废等）→ {"is_correction": false}
 - attribute：别名叫法填「指代」；比赛事实填规范键（round、points、team_name、driver_name、length_km 等）
 - kind：个人叫法/习惯 → preference；客观赛事数据 → fact
 - intent：以后/一直/记住 → permanent；这次/暂时/今天 → temporary；看不出 → unknown
@@ -147,8 +159,37 @@ def clear_pending(owner_id, session_id) -> None:
 
 # 只认短句回答；带赋值结构、分析请求或疑问词的句子按新消息处理
 MAX_REPLY_LEN = 24
-_REPLY_PERMANENT_MARKERS = ("以后", "一直", "永久", "永远", "长期", "记住", "都这样", "都这么", "默认", "从此")
-_REPLY_TEMPORARY_MARKERS = ("这次", "本次", "暂时", "临时", "仅此", "今天", "这一场", "这场")
+_REPLY_PERMANENT_MARKERS = (
+    "以后", "一直", "永久", "永远", "长期", "从此", "默认",
+    "记住", "保存", "记下来", "记下", "存起来", "存下",
+)
+_REPLY_TEMPORARY_MARKERS = ("这次", "本次", "暂时", "临时", "仅此")
+# 拒绝优先于肯定关键词（M1-4n）：「不要长期保存」「以后不要这样」是取消，不是确认
+_REPLY_NEGATIONS = (
+    "不要", "别", "不用", "不需要", "不想", "不打算", "甭", "不是", "不对", "不行", "没有", "算了",
+)
+# 回答要确实指向待确认的那条：提到它、明确说记住，或整句只有标记词与语气词
+_REPLY_ANAPHORA = ("这样", "这么", "那样", "那么", "这条", "它")
+_REPLY_MEMORY_VERBS = ("记住", "保存", "记下来", "记下", "存起来", "存下")
+_REPLY_FILLERS = (
+    "是的", "好的", "好", "嗯", "对的", "对", "是", "就", "都", "只", "仅", "先", "也", "还",
+    "的", "了", "吧", "呢", "啊", "呀", "哦", "嘛",
+)
+_REPLY_LATER = ("再说", "再看", "再聊", "再讲", "再问", "再提")
+
+
+def _refers_to_pending(text: str) -> bool:
+    """这句回答是不是在说待确认的那条。
+
+    「以后都这样」「仅这次」算；「以后比赛会更精彩」只是顺口带了「以后」，不算。
+    """
+    if any(word in text for word in _REPLY_ANAPHORA + _REPLY_MEMORY_VERBS):
+        return True
+    rest = text
+    words = _REPLY_PERMANENT_MARKERS + _REPLY_TEMPORARY_MARKERS + _REPLY_FILLERS
+    for word in sorted(words, key=len, reverse=True):
+        rest = rest.replace(word, "")
+    return rest.strip() == ""
 
 
 def classify_reply(prompt: str) -> str | None:
@@ -157,22 +198,22 @@ def classify_reply(prompt: str) -> str | None:
     返回 permanent / temporary / cancel / ambiguous；不是回答则返回 None。
     """
     text = (prompt or "").strip()
-    if not text or len(text) > MAX_REPLY_LEN or "再说" in text:
+    if not text or len(text) > MAX_REPLY_LEN or any(word in text for word in _REPLY_LATER):
         return None
     if (_ASSIGN_RE.search(text) or any(m in text for m in _ANALYSIS_MARKERS)
             or any(m in text for m in _QUESTION_MARKERS)):
         return None
-    if is_refusal(text) or any(m in text for m in ("算了", "不用了", "不要了")):
+    if is_refusal(text) or any(word in text for word in _REPLY_NEGATIONS):
         return CANCEL
     permanent = any(m in text for m in _REPLY_PERMANENT_MARKERS)
     temporary = any(m in text for m in _REPLY_TEMPORARY_MARKERS)
+    if not permanent and not temporary:
+        return None
+    if not _refers_to_pending(text):
+        return None  # 换了个话题：不是回答
     if permanent and temporary:
         return AMBIGUOUS
-    if permanent:
-        return PERMANENT
-    if temporary:
-        return TEMPORARY
-    return None
+    return PERMANENT if permanent else TEMPORARY
 
 
 def is_refusal(text: str) -> bool:

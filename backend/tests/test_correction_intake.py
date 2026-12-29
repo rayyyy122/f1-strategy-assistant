@@ -444,15 +444,17 @@ def test_cross_turn_scope_temporary_cancel_and_ambiguous():
         _chat("轮胎指中性胎", owner_id=owner, session_id="sess_N")
         _, agents = _chat("分析 2026 摩纳哥", owner_id=owner, session_id="sess_N")
         check("新消息照常进问答", "race_context" in agents, str(agents))
-        check("新消息不清掉候选", correction_intake.peek_pending(owner, "sess_N") is not None)
+        # M1-4n：切换话题会清掉旧候选，之后的「以后都这样」不能再确认它
+        check("切换话题后候选清除", correction_intake.peek_pending(owner, "sess_N") is None)
         _chat("以后都这样", owner_id=owner, session_id="sess_N")
-        check("之后仍可确认", len(store.list_memories(owner)) == 2, str(store.list_memories(owner)))
+        check("之后单独回复「以后都这样」不写入旧候选",
+              len(store.list_memories(owner)) == 1, str(store.list_memories(owner)))
 
         _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_R")
         _chat("以后红牛指 Racing Bulls", owner_id=owner, session_id="sess_R")
         check("重新说一遍按新纠正处理并覆盖候选",
               correction_intake.peek_pending(owner, "sess_R") is None
-              and len(store.list_memories(owner)) == 2, str(store.list_memories(owner)))
+              and len(store.list_memories(owner)) == 1, str(store.list_memories(owner)))
     finally:
         correction_intake.get_client = original
 
@@ -522,6 +524,98 @@ def test_pending_candidate_expires():
     check("没有会话就不暂存", correction_intake.remember_pending(owner, None, correction, "x") is False)
 
 
+# ---- 7. 否定表达与跨轮误确认（M1-4n）----
+
+def test_negated_single_turn_is_never_saved():
+    print("test_negated_single_turn_is_never_saved")
+    # 就算模型一口咬定这是纠正，也不该落库
+    refusing_model = (
+        '{"is_correction": true, "entity": "红牛", "attribute": "指代", '
+        '"value": "Racing Bulls", "kind": "preference", "intent": "permanent"}'
+    )
+    for prompt in (
+        "不要永久记住红牛指 Racing Bulls",
+        "以后我说红牛指 Racing Bulls，但不要长期保存",
+        "别长期记住红牛指 Racing Bulls",
+        "我不想永久保存红牛指 Racing Bulls",
+        "红牛指 Racing Bulls，以后不要这样理解",
+        "以后我说红牛指 Racing Bulls，不要长期保存",
+    ):
+        client = _FakeClient(refusing_model)
+        correction, used = run_detect(prompt, client)
+        check(f"规则不识别：{prompt}", correction_intake.detect_by_rule(prompt) is None)
+        check(f"不调用模型：{prompt}", used.calls == 0, str(used.calls))
+        check(f"整体不识别为纠正：{prompt}", correction is None, str(correction))
+
+    for prompt in ("不要永久记住红牛指 Racing Bulls", "以后我说红牛指 Racing Bulls，但不要长期保存"):
+        _, agents = _chat(prompt, owner_id="client_neg", session_id="sess_neg")
+        check(f"回到正常问答：{prompt}", "race_context" in agents, str(agents))
+    check("否定表达不写入", store.list_memories("client_neg") == [],
+          str(store.list_memories("client_neg")))
+
+    rule = correction_intake.detect_by_rule("以后我说红牛，指的是 Red Bull Racing，特别记住")
+    check("肯定表达仍识别", rule is not None and rule.intent == correction_intake.PERMANENT, str(rule))
+
+
+def test_negated_replies_cancel_pending():
+    print("test_negated_replies_cancel_pending")
+    owner = "client_neg_reply"
+    original, _ = _with_client('{"is_correction": false}')
+    try:
+        for i, reply in enumerate(("不要长期保存", "以后不要这样", "别长期记住这个", "不想永久保存")):
+            session = f"sess_neg_{i}"
+            asked, _ = _chat("红牛指 Racing Bulls", owner_id=owner, session_id=session)
+            check(f"先反问：{reply}", "以后" in asked and "这一次" in asked, asked)
+            _chat(reply, owner_id=owner, session_id=session)
+            check(f"否定回答不写入：{reply}", store.list_memories(owner) == [],
+                  str(store.list_memories(owner)))
+            check(f"否定回答后候选清除：{reply}",
+                  correction_intake.peek_pending(owner, session) is None)
+
+        asked, _ = _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_switch")
+        check("切换话题前先反问", "以后" in asked and "这一次" in asked, asked)
+        _, agents = _chat("以后比赛会更精彩", owner_id=owner, session_id="sess_switch")
+        check("切换话题时正常回答", "race_context" in agents, str(agents))
+        check("切换话题时不写入", store.list_memories(owner) == [])
+        check("切换话题后候选清除",
+              correction_intake.peek_pending(owner, "sess_switch") is None)
+        _chat("以后都这样", owner_id=owner, session_id="sess_switch")
+        check("之后单独回复「以后都这样」不写入旧候选", store.list_memories(owner) == [],
+              str(store.list_memories(owner)))
+    finally:
+        correction_intake.get_client = original
+
+
+def test_explicit_and_temporary_replies_still_work():
+    print("test_explicit_and_temporary_replies_still_work")
+    owner = "client_reply_ok"
+    original, _ = _with_client('{"is_correction": false}')
+    try:
+        _chat("红牛指 Racing Bulls", owner_id=owner, session_id="sess_ok_0")
+        reply, _ = _chat("以后都这样", owner_id=owner, session_id="sess_ok_0")
+        check("「以后都这样」保存一次",
+              "已记住" in reply and len(store.list_memories(owner)) == 1, reply)
+        _chat("轮胎指 Alpha", owner_id=owner, session_id="sess_ok_1")
+        _chat("长期", owner_id=owner, session_id="sess_ok_1")
+        _chat("梅赛德斯指 Beta", owner_id=owner, session_id="sess_ok_2")
+        _chat("一直这样", owner_id=owner, session_id="sess_ok_2")
+        values = sorted(r["value"] for r in store.list_memories(owner) if r["status"] == ACTIVE)
+        check("明确确认都能保存", values == ["Alpha", "Beta", "Racing Bulls"], str(values))
+
+        _chat("法拉利指 Gamma", owner_id=owner, session_id="sess_ok_3")
+        reply, _ = _chat("仅这次", owner_id=owner, session_id="sess_ok_3")
+        check("「仅这次」不落库",
+              "不会写进长期记忆" in reply
+              and "Gamma" not in [r["value"] for r in store.list_memories(owner)], reply)
+
+        _chat("迈凯伦指 Delta", owner_id=owner, session_id="sess_ok_4")
+        reply, _ = _chat("以后都这样，但这次先这样", owner_id=owner, session_id="sess_ok_4")
+        check("说不清时再问一次", "以后" in reply and "这一次" in reply, reply)
+        check("说不清时不落库", "Delta" not in [r["value"] for r in store.list_memories(owner)])
+    finally:
+        correction_intake.get_client = original
+
+
 TESTS = (
     test_rule_detection,
     test_model_fallback,
@@ -537,6 +631,9 @@ TESTS = (
     test_cross_turn_scope_temporary_cancel_and_ambiguous,
     test_cross_turn_fact_confirmation,
     test_pending_candidate_expires,
+    test_negated_single_turn_is_never_saved,
+    test_negated_replies_cancel_pending,
+    test_explicit_and_temporary_replies_still_work,
 )
 
 
