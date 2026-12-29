@@ -96,6 +96,7 @@ class UpdateMemoryRequest(BaseModel):
     scope: dict | None = None
     expires_at: str | None = None
     utterance: str | None = None
+    confirm_supersede: list[str] | None = None  # 用户确认可以被替代的记录 id（M1-4k）
 
 
 # ---- 端点 ----
@@ -221,7 +222,14 @@ async def update_memory(
         client_id, memory_id, request.value,
         scope=scope, expires_at=expires_at,
         utterance=request.utterance,
+        confirm_supersede=request.confirm_supersede,
     )
+    if result.outcome == user_control.OUTCOME_CONFLICT:
+        # 目标范围已有不同偏好：返回 409 与会被替代的记录，等用户明确确认（M1-4k）
+        raise HTTPException(status_code=409, detail={
+            "reason": result.reason, "outcome": result.outcome,
+            "memory_id": result.memory_id, "conflict": result.conflict or [],
+        })
     if not result.ok:
         raise HTTPException(status_code=404 if result.not_found else 400, detail=result.reason)
     return result.to_dict()

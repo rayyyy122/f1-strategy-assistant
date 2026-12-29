@@ -34,6 +34,7 @@ OUTCOME_PENDING = "pending"         # 新旧值待核，暂不注入
 OUTCOME_UNCHANGED = "unchanged"     # 什么都没变
 OUTCOME_REJECTED = "rejected"       # 拒绝，原记录不动
 OUTCOME_METADATA = "metadata_updated"  # 只改了有效期，值与适用范围不变（M1-4d）
+OUTCOME_CONFLICT = "conflict"       # 目标范围已有不同偏好，需要用户明确确认（M1-4k）
 
 
 @dataclass
@@ -47,7 +48,8 @@ class ControlResult:
     affected: list[str] = field(default_factory=list)   # 实际发生变化的记录 id
     record: dict | None = None
     not_found: bool = False          # 记录不存在或不属于该用户
-    outcome: str = ""                # update：effective / pending / unchanged / rejected
+    outcome: str = ""                # update：effective / pending / unchanged / rejected / conflict
+    conflict: list[dict] | None = None  # 会被替代、需要用户确认的记录（outcome=conflict）
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -73,6 +75,36 @@ class _AbortUpdate(Exception):
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
+
+
+class _AbortConflict(Exception):
+    """目标范围已有不同偏好：让事务回滚，把会被替代的记录交还给调用方（M1-4k）。"""
+
+    def __init__(self, records: list[dict], stale: bool):
+        super().__init__("conflict")
+        self.records = records
+        self.stale = stale  # 用户确认过的记录与现在会被替代的记录对不上
+
+
+def _would_supersede(target, kind, entity, attribute, value, scope, records) -> list[dict]:
+    """按写入校验的口径，找出这次更新会替代的、目标记录以外的记录（M1-4k）。"""
+    attribute_key = guard.canonical_attribute(kind, attribute)
+    victims: list[dict] = []
+    for record in records:
+        if record["id"] == target["id"]:
+            continue
+        if record["status"] in (store.STATUS_REVOKED, store.STATUS_SUPERSEDED):
+            continue
+        if record["kind"] != kind or _norm(record["entity"]) != _norm(entity):
+            continue
+        if guard.canonical_attribute(record["kind"], record["attribute"]) != attribute_key:
+            continue
+        if not guard.scopes_overlap(record.get("scope") or {}, scope):
+            continue
+        if _norm(record["value"]) == _norm(value):
+            continue
+        victims.append(record)
+    return victims
 
 
 def _target_changed(fresh: dict, target: dict) -> bool:
@@ -158,6 +190,7 @@ async def update(
     scope: dict | None = None,
     expires_at: str | None = None,
     utterance: str | None = None,
+    confirm_supersede: list[str] | None = None,
     now: datetime | None = None,
 ) -> ControlResult:
     """更新一条记忆。
@@ -170,6 +203,13 @@ async def update(
     改适用范围按「移动」处理（M1-4e）：PATCH 改的是这条记录本身，改完原记录标记为
     已替代、旧范围不再生效；值变了而范围没变（或新旧范围重叠）时，原记录的去留仍由
     写入校验决定。
+
+    目标范围已有不同偏好时默认拒绝移动（M1-4k）：返回 conflict 与会被替代的记录，
+    两条原记录保持不变；confirm_supersede 带上这些记录的 id 才继续，且必须与当时
+    会被替代的记录完全一致，否则按过期确认处理。
+
+    写入阶段（目标复核、写入校验、旧记录失效）在同一个事务里，任何一步失败都整体
+    回滚（M1-4j）。
 
     返回的 outcome 按数据库里的实际状态给出（M1-4b），不看「是不是同一条 ID」。
     """
@@ -204,10 +244,9 @@ async def update(
     wanted_value = target["value"] if value is None else value
     wanted_scope = dict(target.get("scope") or {}) if scope is None else dict(scope)
     wanted_expires = target.get("expires_at") if expires_at is None else (expires_at or None)
-    content_changed = (
-        _norm(wanted_value) != _norm(target["value"])
-        or _scope_key(wanted_scope) != _scope_key(target.get("scope"))
-    )
+    scope_changed = _scope_key(wanted_scope) != _scope_key(target.get("scope"))
+    content_changed = _norm(wanted_value) != _norm(target["value"]) or scope_changed
+    confirmed = None if confirm_supersede is None else {str(i) for i in confirm_supersede}
 
     # 值与适用范围都没变：只处理有效期。待核记录只有明确给出值时才走写入校验（确认）。
     if not content_changed and (value is None or target["status"] == store.STATUS_ACTIVE):
@@ -252,6 +291,15 @@ async def update(
             if fresh is None or _target_changed(fresh, target):
                 raise _AbortUpdate("这条记忆刚被其他操作改动，请重试")
 
+            if scope_changed:
+                # 移动到已有不同偏好的范围：默认拒绝，等用户明确确认（M1-4k）
+                victims = _would_supersede(
+                    target, target["kind"], entity, attribute, wanted_value, wanted_scope,
+                    store.list_memories(owner_id, now=now, conn=conn),
+                )
+                if victims and (confirmed is None or confirmed != {r["id"] for r in victims}):
+                    raise _AbortConflict(victims, confirmed is not None)
+
             if detach_first:
                 store.update_memory(memory_id, owner_id, status=store.STATUS_SUPERSEDED,
                                     conflict_with=[], now=now, conn=conn)
@@ -285,6 +333,11 @@ async def update(
             if (new_id and expires_at is not None
                     and not _same_expiry(decision.record.get("expires_at"), wanted_expires)):
                 store.update_memory(new_id, owner_id, expires_at=expires_at, now=now, conn=conn)
+    except _AbortConflict as conflict:
+        reason = ("将被替代的记录有变化，请重新确认" if conflict.stale
+                  else "目标范围已有不同的偏好，确认后才会替代它们")
+        return ControlResult(False, "update", reason, memory_id=memory_id,
+                             outcome=OUTCOME_CONFLICT, conflict=conflict.records)
     except _AbortUpdate as abort:
         return _rejected(memory_id, abort.reason)
 
@@ -348,6 +401,9 @@ def _result_from_state(owner_id, memory_id, decision, before: dict, *,
             reason = "新值已生效，旧值失效"
         else:
             reason = "新值已生效"
+        others = [i for i in decision.superseded if i != memory_id]
+        if new_id != memory_id and others:
+            reason += f"；另外替代了 {len(others)} 条冲突记录"
     else:
         outcome = OUTCOME_PENDING
         reason = decision.reason

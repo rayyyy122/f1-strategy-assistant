@@ -396,9 +396,19 @@ def test_update_scope_moves_and_supersedes_conflict():
     first = write_pref(ALICE, "红牛", "A", scope={"season": 2025})
     other = write_pref(ALICE, "红牛", "C", scope={"season": 2026})
 
-    moved = run_update(ALICE, first.record["id"], "B", scope={"season": 2026})
-    check("移动后新值生效",
+    # M1-4k 起：目标范围已有不同偏好时默认拒绝，不再静默替代
+    blocked = run_update(ALICE, first.record["id"], "B", scope={"season": 2026})
+    check("未确认时默认拒绝",
+          not blocked.ok and blocked.outcome == "conflict", f"{blocked.outcome} {blocked.reason}")
+    check("两条原记录保持不变",
+          store.get_memory(first.record["id"], ALICE)["status"] == ACTIVE
+          and store.get_memory(other.record["id"], ALICE)["status"] == ACTIVE)
+
+    moved = run_update(ALICE, first.record["id"], "B", scope={"season": 2026},
+                       confirm_supersede=[other.record["id"]])
+    check("确认后新值生效",
           moved.ok and moved.outcome == "effective", f"{moved.outcome} {moved.reason}")
+    check("提示说明另外替代的记录", "另外替代了 1 条冲突记录" in moved.reason, moved.reason)
     check("2026 年只生效新值", _by_season(ALICE, 2026) == ["B"])
     check("2025 年不再有这条偏好", _by_season(ALICE, 2025) == [])
     check("新范围里的旧值与原记录都已替代",
@@ -1007,11 +1017,13 @@ def test_move_into_conflict_is_atomic():
     print("test_move_into_conflict_is_atomic")
     owner = "client_atomic_conflict"
     a = write_pref(owner, "红牛", "A", scope={"season": 2025})
-    write_pref(owner, "红牛", "C", scope={"season": 2026})
+    c = write_pref(owner, "红牛", "C", scope={"season": 2026})
     before = _snapshot(owner)
 
     def move():
-        return run_update(owner, a.record["id"], "B", scope={"season": 2026})
+        # M1-4k：目标范围有不同偏好，要带上明确确认才会执行
+        return run_update(owner, a.record["id"], "B", scope={"season": 2026},
+                          confirm_supersede=[c.record["id"]])
 
     # 写入步骤依次是：新建记录、写入校验把冲突记录 C 标记为已替代、把原记录 A 指向新记录
     _fail_each_step("目标范围冲突", owner, before, move,
@@ -1109,6 +1121,134 @@ def test_write_guard_is_atomic_on_its_own():
           str(records))
 
 
+# ---- 15. 移动到已有不同偏好的范围要确认（M1-4k）----
+
+def test_move_into_conflicting_preference_requires_confirmation():
+    print("test_move_into_conflicting_preference_requires_confirmation")
+    owner = "client_conflict"
+    a = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    c = write_pref(owner, "红牛", "C", scope={"season": 2026})
+    before = _snapshot(owner)
+
+    blocked = run_update(owner, a.record["id"], "B", scope={"season": 2026})
+    check("默认拒绝", not blocked.ok and blocked.outcome == "conflict", f"{blocked.outcome} {blocked.reason}")
+    check("返回冲突信息", "确认" in blocked.reason, blocked.reason)
+    check("列出将被替代的记录",
+          [(r["id"], r["value"], r["scope"]) for r in blocked.conflict or []]
+          == [(c.record["id"], "C", {"season": 2026})], str(blocked.conflict))
+    check("没有受影响记录", blocked.affected == [])
+    check("两条原记录保持不变", _snapshot(owner) == before)
+
+    stale = run_update(owner, a.record["id"], "B", scope={"season": 2026},
+                       confirm_supersede=["mem_不存在"])
+    check("确认的记录对不上时按过期确认处理",
+          not stale.ok and stale.outcome == "conflict" and "重新确认" in stale.reason, stale.reason)
+    check("过期确认也不写入", _snapshot(owner) == before)
+    empty = run_update(owner, a.record["id"], "B", scope={"season": 2026}, confirm_supersede=[])
+    check("确认列表为空也不放行", not empty.ok and empty.outcome == "conflict", empty.outcome)
+
+    moved = run_update(owner, a.record["id"], "B", scope={"season": 2026},
+                       confirm_supersede=[c.record["id"]])
+    check("明确确认后生效", moved.ok and moved.outcome == "effective", f"{moved.outcome} {moved.reason}")
+    records = _assert_consistent(owner, "确认后")
+    check("仅 B 生效",
+          sorted((r["value"], r["status"]) for r in records)
+          == [("A", SUPERSEDED), ("B", ACTIVE), ("C", SUPERSEDED)], str(records))
+    check("没有重复记录", len(records) == 3)
+    check("提示说明另外替代的记录", "另外替代了 1 条冲突记录" in moved.reason, moved.reason)
+    check("2026 只注入 B", _by_season(owner, 2026) == ["B"] and _by_season(owner, 2025) == [])
+
+
+def test_same_value_in_target_range_is_reused_without_conflict():
+    print("test_same_value_in_target_range_is_reused_without_conflict")
+    owner = "client_conflict_same"
+    first = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    other = write_pref(owner, "红牛", "A", scope={"season": 2026})
+
+    moved = run_update(owner, first.record["id"], None, scope={"season": 2026})
+    check("同值时直接复用", moved.ok and moved.memory_id == other.record["id"],
+          f"{moved.memory_id} {moved.reason}")
+    check("不新增记录", len(store.list_memories(owner, include_expired=True)) == 2)
+    check("原记录已替代", store.get_memory(first.record["id"], owner)["status"] == SUPERSEDED)
+
+
+def test_conflict_protection_scope():
+    print("test_conflict_protection_scope")
+    owner = "client_conflict_scope"
+
+    plain = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    moved = run_update(owner, plain.record["id"], "B", scope={"season": 2026})
+    check("目标范围没有冲突时照常移动", moved.ok and moved.outcome == "effective",
+          f"{moved.outcome} {moved.reason}")
+
+    write_pref(owner, "轮胎", "中性胎", attribute="默认", scope={"season": 2026})
+    write_pref(BOB, "红牛", "C", scope={"season": 2026})
+    second = write_pref(owner, "梅赛德斯", "银箭", scope={"season": 2025})
+    other_entity = run_update(owner, second.record["id"], "黑箭", scope={"season": 2026})
+    check("别的实体与别的用户不算冲突",
+          other_entity.ok and other_entity.outcome == "effective", other_entity.reason)
+
+    # 只改值不改范围：仍按写入校验处理，不拦，但提示里说明替代了哪些
+    a = write_pref(owner, "红牛", "D", scope={"season": 2027})
+    write_pref(owner, "红牛", "E", scope={"season": 2027}, update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    value_only = run_update(owner, a.record["id"], "F")
+    check("只改值不拦", value_only.ok and value_only.outcome == "effective",
+          f"{value_only.outcome} {value_only.reason}")
+    check("提示里说明另外替代的记录", "另外替代了 1 条冲突记录" in value_only.reason, value_only.reason)
+
+    pending = write_pref(owner, "法拉利", "红马")
+    write_pref(owner, "法拉利", "跃马", update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    confirmed = run_update(owner, pending.record["id"], "红马")
+    check("确认待核值不拦", confirmed.ok and confirmed.outcome == "effective",
+          f"{confirmed.outcome} {confirmed.reason}")
+
+    expired = write_pref(owner, "小红牛", "旧的", scope={"season": 2025},
+                         expires_at="2020-01-01T00:00:00")
+    moved_expired = run_update(owner, expired.record["id"], "新的", scope={"season": 2026})
+    check("已过期的记录不参与冲突", moved_expired.ok and moved_expired.outcome == "effective",
+          f"{moved_expired.outcome} {moved_expired.reason}")
+
+    # 目标范围里的待核记录同样会被替代，也要确认
+    pend_owner = "client_conflict_pending"
+    t = write_pref(pend_owner, "红牛", "A", scope={"season": 2025})
+    write_pref(pend_owner, "红牛", "X", scope={"season": 2026})
+    write_pref(pend_owner, "红牛", "Y", scope={"season": 2026},
+               update_intent=guard.UPDATE_INTENT_UNKNOWN)
+    blocked = run_update(pend_owner, t.record["id"], "B", scope={"season": 2026})
+    check("待核记录也在确认范围内",
+          not blocked.ok and blocked.outcome == "conflict"
+          and sorted(r["value"] for r in blocked.conflict or []) == ["X", "Y"], str(blocked.conflict))
+
+
+def test_http_conflict_returns_409():
+    print("test_http_conflict_returns_409")
+    import backend.main as main
+
+    owner = "client_conflict_http"
+    a = write_pref(owner, "红牛", "A", scope={"season": 2025})
+    c = write_pref(owner, "红牛", "C", scope={"season": 2026})
+    before = _snapshot(owner)
+    try:
+        asyncio.run(main.update_memory(
+            a.record["id"], main.UpdateMemoryRequest(value="B", scope={"season": 2026}),
+            _=None, client_id=owner,
+        ))
+        check("未确认返回 409", False, "没有抛 HTTPException")
+    except HTTPException as e:
+        check("未确认返回 409", e.status_code == 409 and e.detail["outcome"] == "conflict", str(e.detail))
+        check("409 带会被替代的记录",
+              [r["id"] for r in e.detail["conflict"]] == [c.record["id"]], str(e.detail))
+    check("未确认时原记录不变", _snapshot(owner) == before)
+
+    ok = asyncio.run(main.update_memory(
+        a.record["id"],
+        main.UpdateMemoryRequest(value="B", scope={"season": 2026},
+                                 confirm_supersede=[c.record["id"]]),
+        _=None, client_id=owner,
+    ))
+    check("确认后成功", ok["ok"] and ok["outcome"] == "effective", str(ok))
+
+
 TESTS = (
     test_view,
     test_update_preference,
@@ -1145,6 +1285,10 @@ TESTS = (
     test_confirm_pending_is_atomic,
     test_target_is_rechecked_inside_transaction,
     test_write_guard_is_atomic_on_its_own,
+    test_move_into_conflicting_preference_requires_confirmation,
+    test_same_value_in_target_range_is_reused_without_conflict,
+    test_conflict_protection_scope,
+    test_http_conflict_returns_409,
 )
 
 

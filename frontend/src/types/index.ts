@@ -236,6 +236,8 @@ export interface MemoryUpdatePayload {
   scope?: Record<string, string | number> | null;
   expires_at?: string | null;
   utterance?: string;
+  // 用户确认可以被替代的记录 id（M1-4k：目标范围已有不同偏好时必须明确确认）
+  confirm_supersede?: string[];
 }
 
 let _msgId = 0;

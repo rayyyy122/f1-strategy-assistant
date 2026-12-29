@@ -7,7 +7,7 @@ import type {
   MemoryUpdateOutcome,
   MemoryUpdatePayload,
 } from "../types";
-import { listMemories, revokeMemory, updateMemory } from "../utils/api";
+import { listMemories, MemoryConflictError, revokeMemory, updateMemory } from "../utils/api";
 
 interface MemoryPanelProps {
   onClose: () => void;
@@ -81,7 +81,8 @@ function errorText(err: unknown, fallback: string): string {
 interface MemoryEditorProps {
   record: MemoryRecord;
   busy: boolean;
-  onSubmit: (payload: MemoryUpdatePayload) => void;
+  // 返回会被替代的记录（目标范围已有不同偏好），由表单展示并等用户确认；否则返回 null
+  onSubmit: (payload: MemoryUpdatePayload) => Promise<MemoryRecord[] | null>;
   onCancel: () => void;
 }
 
@@ -99,6 +100,18 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
   );
   const [expires, setExpires] = useState(expiryDay(record.expires_at));
   const [problem, setProblem] = useState("");
+  const [conflict, setConflict] = useState<MemoryRecord[]>([]);
+  const [pendingPayload, setPendingPayload] = useState<MemoryUpdatePayload | null>(null);
+
+  const submit = async (payload: MemoryUpdatePayload) => {
+    const conflicts = await onSubmit(payload);
+    if (conflicts && conflicts.length > 0) {
+      // 目标范围已有不同偏好：展示会被替代的记录，等用户确认或取消（M1-4k）
+      setConflict(conflicts);
+      setPendingPayload(payload);
+      setProblem("");
+    }
+  };
 
   const handleSave = () => {
     const nextValue = value.trim();
@@ -139,7 +152,7 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
       return;
     }
     setProblem("");
-    onSubmit(payload);
+    void submit(payload);
   };
 
   const inputCls =
@@ -206,6 +219,42 @@ function MemoryEditor({ record, busy, onSubmit, onCancel }: MemoryEditorProps) {
       <p className="text-[11px] text-zinc-600">
         改适用范围会把这条记忆移到新范围，原范围不再生效。
       </p>
+      {conflict.length > 0 && (
+        <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px]">
+          <p className="text-amber-200">目标范围已有不同的偏好。确认后下列记录会被替代：</p>
+          <ul className="mt-1 space-y-1 text-zinc-300">
+            {conflict.map((r) => (
+              <li key={r.id}>
+                {r.entity}
+                {r.attribute ? ` 的 ${r.attribute}` : ""} = {r.value}（
+                {scopeText(r.scope) || "未限定"}，来源会话 {r.source_session_id || "未知"}）
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              onClick={() =>
+                pendingPayload &&
+                void submit({ ...pendingPayload, confirm_supersede: conflict.map((r) => r.id) })
+              }
+              disabled={busy || !pendingPayload}
+              className="rounded bg-amber-600 px-2 py-1 text-white hover:bg-amber-500 disabled:opacity-50"
+            >
+              {busy ? "处理中..." : "确认替代并保存"}
+            </button>
+            <button
+              onClick={() => {
+                setConflict([]);
+                setPendingPayload(null);
+              }}
+              disabled={busy}
+              className="rounded border border-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-800"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
       {problem && <p className="text-[11px] text-amber-300">{problem}</p>}
       <div className="flex items-center gap-2">
         <button
@@ -236,7 +285,7 @@ interface MemoryCardProps {
   busy: boolean;
   onEdit: () => void;
   onCancelEdit: () => void;
-  onSubmit: (payload: MemoryUpdatePayload) => void;
+  onSubmit: (payload: MemoryUpdatePayload) => Promise<MemoryRecord[] | null>;
   onAskRevoke: () => void;
   onCancelRevoke: () => void;
   onRevoke: () => void;
@@ -424,14 +473,22 @@ export function MemoryPanel({ onClose }: MemoryPanelProps) {
     });
   }, [data]);
 
-  const handleUpdate = async (record: MemoryRecord, payload: MemoryUpdatePayload) => {
+  const handleUpdate = async (
+    record: MemoryRecord,
+    payload: MemoryUpdatePayload,
+  ): Promise<MemoryRecord[] | null> => {
     setBusyId(record.id);
     try {
       const result = await updateMemory(record.id, payload);
       setNotice({ tone: outcomeTone(result.outcome), text: result.reason });
       setEditingId(null);
+      return null;
     } catch (err) {
+      if (err instanceof MemoryConflictError) {
+        return err.conflict; // 交给编辑表单展示，等用户确认或取消
+      }
       setNotice({ tone: "error", text: errorText(err, "更新失败") });
+      return null;
     } finally {
       setBusyId(null);
       await load(); // 成功或失败都重新读一遍，界面与服务端保持一致
@@ -553,7 +610,7 @@ export function MemoryPanel({ onClose }: MemoryPanelProps) {
                   setEditingId(record.id);
                 }}
                 onCancelEdit={() => setEditingId(null)}
-                onSubmit={(payload) => void handleUpdate(record, payload)}
+                onSubmit={(payload) => handleUpdate(record, payload)}
                 onAskRevoke={() => {
                   setEditingId(null);
                   setConfirmRevokeId(record.id);

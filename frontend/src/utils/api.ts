@@ -4,6 +4,7 @@ import type {
   SessionDetail,
   MemoryListResponse,
   MemoryChangeResult,
+  MemoryRecord,
   MemoryUpdatePayload,
 } from "../types";
 
@@ -104,6 +105,17 @@ export async function listMemories(): Promise<MemoryListResponse> {
   return res.json();
 }
 
+/** 目标范围已有不同偏好（HTTP 409）：带上会被替代的记录，等用户确认或取消。 */
+export class MemoryConflictError extends Error {
+  conflict: MemoryRecord[];
+
+  constructor(message: string, conflict: MemoryRecord[]) {
+    super(message);
+    this.name = "MemoryConflictError";
+    this.conflict = conflict;
+  }
+}
+
 export async function updateMemory(
   memoryId: string,
   payload: MemoryUpdatePayload,
@@ -113,6 +125,13 @@ export async function updateMemory(
     headers: jsonHeaders(),
     body: JSON.stringify(payload),
   });
+  if (res.status === 409) {
+    const data = await res.json().catch(() => null);
+    const detail = data?.detail;
+    if (detail && typeof detail === "object" && Array.isArray(detail.conflict)) {
+      throw new MemoryConflictError(detail.reason || "目标范围已有不同的偏好", detail.conflict);
+    }
+  }
   if (!res.ok) throw await readError(res, "更新记忆失败");
   return res.json();
 }
