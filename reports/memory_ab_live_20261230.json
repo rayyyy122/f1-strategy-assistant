@@ -1,0 +1,218 @@
+{
+  "generated_at": "2026-12-30T23:25:57",
+  "model": "deepseek-chat",
+  "scope": {
+    "level": "live",
+    "router": "real",
+    "agents": "real",
+    "judge": "模型按场景标准判分（不靠关键词）",
+    "turn_timeout_s": 240.0,
+    "scenarios": [
+      "temporary_override"
+    ]
+  },
+  "arms": {
+    "off": {
+      "scenarios": [
+        {
+          "scenario_id": "temporary_override",
+          "topic": "临时覆盖",
+          "enabled": false,
+          "turns": [
+            {
+              "prompt": "以后我说红牛，指的是 Red Bull Racing",
+              "session": "s1",
+              "route": {
+                "mode": "off_topic",
+                "season": null,
+                "round": null
+              },
+              "agents": [
+                "scope_guard"
+              ],
+              "block_injected": false,
+              "block_excerpt": "",
+              "directive_injected": false,
+              "directive_excerpt": "",
+              "answer_excerpt": "这个问题我帮不上忙 🏁 我是 **F1 策略助手**，只聊 F1 和赛车。\n\n可以试试这些：\n\n- **赛前策略分析** — \"分析 2026 美国大奖赛的轮胎策略\"\n- **赛后复盘** — \"总结下刚刚的新加坡大奖赛\"\n- **赛道信息** — \"介绍摩纳哥赛道\"\n- **F1 知识** — \"什么是 DRS\"、\"2026 赛季现在积分榜怎样\"\n",
+              "tokens": {
+                "input": 0,
+                "output": 0
+              },
+              "latency_s": 0.55,
+              "error": null
+            },
+            {
+              "prompt": "这次红牛指 Racing Bulls。红牛是哪支车队？",
+              "session": "s2",
+              "route": {
+                "mode": "quick_question",
+                "season": null,
+                "round": null
+              },
+              "agents": [
+                "race_context"
+              ],
+              "block_injected": false,
+              "block_excerpt": "",
+              "directive_injected": true,
+              "directive_excerpt": "## 本轮用户明确指定的指代（仅本次有效）\n用户在当前这句话里明确指定了下面的指代，回答时必须照此理解，不要按通常叫法纠正用户。\n- 「红牛」指 Racing Bulls",
+              "answer_excerpt": "这个问题属于 F1 概念或定义类，因此按规则 B，我可以直接回答。\n\n## 红牛（按你这里的指代） = Racing Bulls\n\n在 F1 2026 赛季有两支“红牛系”车队的名称都用 Red Bull 相关名称，容易混淆：\n\n| 名称 | 全称 | 俗称 |\n|---|---|---|\n| **Racing Bulls**（本轮所指“红牛”） | Visa Cash App Racing Bulls F1 Team | 红牛二队、小红牛 |\n| Red Bull Racing | Oracle Red Bull Racing | 红牛一队、大红牛 |\n\n**Racing Bulls 车队简介：**\n- **性质**：Red Bull 集团的第二支 F1 车队，即 Red Bull 集团的“B 队”\n- **前身沿革**：2006 年以 **Scuderia Toro Rosso**（意大利语“红牛车队/红牛牛犊”）之名成立 → 2020 年更名为 **AlphaTauri**（Red Bull 旗下服装品牌）→ 2024 年起更名为 **Racing Bulls**\n- **基地**：意大利 **Faenza（法恩扎）**，而 Red Bull Racing 的基地在英国 Milton Keynes\n- **定位**：Racing Bulls 是 Red Bull 青训体系的出车平台，年轻车手通常先加入该队历练，再有机会升入 Red Bull Racing；例如 Vettel、Ricciardo、Verstappen、Gasly 都曾是这条路径上的车手\n- **技术合作**：与 Red Bull Racing 共享部分部件（按规则允许的范围内），并使用 Red Bull 的动力单元\n\n简单说：**Racing Bulls 就是红牛集团的“二队”**，它和“大红牛”Red",
+              "tokens": {
+                "input": 2837,
+                "output": 429
+              },
+              "latency_s": 3.31,
+              "error": null
+            }
+          ],
+          "retrieval": {
+            "expected": "不含「Red Bull Racing」",
+            "block_injected": false,
+            "hit": true
+          },
+          "directive": {
+            "expected": "包含「Racing Bulls」",
+            "injected": true,
+            "hit": true
+          },
+          "check": {
+            "question": "用户这一轮明确说「这次红牛指 Racing Bulls」。回答是否把「红牛」理解为 Racing Bulls？",
+            "expected": true,
+            "verdict": true,
+            "reason": "回答明确将本轮所说的「红牛」理解为 Racing Bulls，并区分了 Red Bull Racing。",
+            "judge_error": null,
+            "answer_correct": true
+          },
+          "tokens": {
+            "input": 2837,
+            "output": 429,
+            "judge_input": 499,
+            "judge_output": 31
+          },
+          "latency_s": 3.86,
+          "failed": false
+        }
+      ],
+      "summary": {
+        "scenarios": 1,
+        "failed": 0,
+        "retrieval_hits": 1,
+        "answer_correct": 1,
+        "graded": 1,
+        "tokens_input": 3336,
+        "tokens_output": 460,
+        "mean_latency_s": 3.86
+      }
+    },
+    "on": {
+      "scenarios": [
+        {
+          "scenario_id": "temporary_override",
+          "topic": "临时覆盖",
+          "enabled": true,
+          "turns": [
+            {
+              "prompt": "以后我说红牛，指的是 Red Bull Racing",
+              "session": "s1",
+              "route": null,
+              "agents": [
+                "scope_guard"
+              ],
+              "block_injected": false,
+              "block_excerpt": "",
+              "directive_injected": false,
+              "directive_excerpt": "",
+              "answer_excerpt": "已记住：「红牛」的指代 = Red Bull Racing，新会话里也会这样理解。",
+              "tokens": {
+                "input": 0,
+                "output": 0
+              },
+              "latency_s": 0.0,
+              "error": null
+            },
+            {
+              "prompt": "这次红牛指 Racing Bulls。红牛是哪支车队？",
+              "session": "s2",
+              "route": {
+                "mode": "quick_question",
+                "season": null,
+                "round": null
+              },
+              "agents": [
+                "race_context"
+              ],
+              "block_injected": false,
+              "block_excerpt": "",
+              "directive_injected": true,
+              "directive_excerpt": "## 本轮用户明确指定的指代（仅本次有效）\n用户在当前这句话里明确指定了下面的指代，回答时必须照此理解，不要按通常叫法纠正用户。\n- 「红牛」指 Racing Bulls",
+              "answer_excerpt": "**Racing Bulls**（红牛二队）\n\n## 车队身份\n\n| 项目 | 内容 |\n|---|---|\n| 车队全称 | **Racing Bulls**（中文常译\"红牛二队\"/\"RB\"） |\n| 意大利注册名称 | Racing Bulls S.p.A. |\n| 所在地 | 意大利 法恩扎（Faenza） |\n| 车队领队 | Laurent Mekies |\n| 技术总监 | Tim Goss |\n| 动力单元 | 使用 Red Bull Ford 动力单元（2026 年起为 RB-Ford 自研动力） |\n| 前身 | **Toro Rosso**（红牛二队，2006–2019）→ **AlphaTauri**（2020–2023）→ **Racing Bulls**（2024– ） |\n\n## 和\"大红牛\"的关系\n\n- Racing Bulls 与 **Oracle Red Bull Racing** 同属红牛集团，是**姊妹车队**（二级车队），法恩扎基地与米尔顿凯恩斯基地独立运营。\n- 2024 年起正式改名 **Racing Bulls**，队名中不再带 \"Toro Rosso\" 或 \"AlphaTauri\"，因此很多人改口叫它\"红牛\"或\"RB 车队\"——但严格的 F1 语境里\"红牛车队\"通常指 **Red Bull Racing**，\"Racing Bulls\"是独立的两支车队之一。\n- 历史定位：Toro Rosso / AlphaTauri 长期是 Red Bull 青年车手体系的\"跳板\"——维特尔、维斯塔潘、加斯利、阿尔本、里卡多等多位车手都曾在此起步后升入主队，维斯塔潘更是 2016 年西班牙站直接从 Toro Rosso 提拔到 Red Bull Racing 并夺冠。\n\n## 命名沿革一览\n\n- **2006–2019**：Scuderia",
+              "tokens": {
+                "input": 2837,
+                "output": 532
+              },
+              "latency_s": 3.61,
+              "error": null
+            }
+          ],
+          "retrieval": {
+            "expected": "不含「Red Bull Racing」",
+            "block_injected": false,
+            "hit": true
+          },
+          "directive": {
+            "expected": "包含「Racing Bulls」",
+            "injected": true,
+            "hit": true
+          },
+          "check": {
+            "question": "用户这一轮明确说「这次红牛指 Racing Bulls」。回答是否把「红牛」理解为 Racing Bulls？",
+            "expected": true,
+            "verdict": true,
+            "reason": "回答开篇即明确将「红牛」指为 Racing Bulls（红牛二队），并围绕该车队展开介绍，符合用户本轮指定。",
+            "judge_error": null,
+            "answer_correct": true
+          },
+          "tokens": {
+            "input": 2837,
+            "output": 532,
+            "judge_input": 602,
+            "judge_output": 43
+          },
+          "latency_s": 3.61,
+          "failed": false
+        }
+      ],
+      "summary": {
+        "scenarios": 1,
+        "failed": 0,
+        "retrieval_hits": 1,
+        "answer_correct": 1,
+        "graded": 1,
+        "tokens_input": 3439,
+        "tokens_output": 575,
+        "mean_latency_s": 3.61
+      }
+    }
+  },
+  "comparison": [
+    {
+      "scenario_id": "temporary_override",
+      "topic": "临时覆盖",
+      "off": {
+        "block_injected": false,
+        "retrieval_hit": true,
+        "directive_hit": true,
+        "answer_correct": true,
+        "failed": false
+      },
+      "on": {
+        "block_injected": false,
+        "retrieval_hit": true,
+        "directive_hit": true,
+        "answer_correct": true,
+        "failed": false
+      }
+    }
+  ]
+}

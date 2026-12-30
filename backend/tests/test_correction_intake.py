@@ -11,11 +11,12 @@ import tempfile
 import types
 from pathlib import Path
 
-from backend.agents.base import AgentOutput
+from backend.agents.base import AgentOutput, BaseAgent
 from backend.harness import orchestrator as orch
 from backend.memory import correction_intake
 from backend.memory import fact_verifier
 from backend.memory import long_term_store as store
+from backend.memory import override_filter
 from backend.memory import retrieval
 from backend.memory.manager import MemoryManager
 from backend.models.schemas import Intent
@@ -616,6 +617,119 @@ def test_explicit_and_temporary_replies_still_work():
         correction_intake.get_client = original
 
 
+# ---- 9. 本轮明确指定的临时指代（M1-5b）----
+
+def test_turn_directives():
+    print("test_turn_directives")
+
+    def pairs(prompt):
+        return [(i["entity"], i["value"]) for i in correction_intake.temporary_assignments(prompt)]
+
+    for prompt in (
+        "这次红牛指 Racing Bulls。红牛是哪支车队？",
+        "这次红牛指 Racing Bulls，红牛是哪支车队？",
+        "红牛是哪支车队？这次红牛指 Racing Bulls",
+        "这次红牛指 Racing Bulls，分析一下他们的策略",
+        "这次红牛代表 Racing Bulls",
+        "2026 年这次红牛指 Racing Bulls",
+    ):
+        check(f"抽出本轮指代：{prompt}", pairs(prompt) == [("红牛", "Racing Bulls")], str(pairs(prompt)))
+
+    for prompt in (
+        "以后我说红牛，指的是 Red Bull Racing",        # 永久纠正：走写入，不给本轮指令
+        "红牛指 Racing Bulls",                          # 意图不明
+        "这次红牛指的是哪支车队",                        # 提问
+        "这次红牛打算几停",                              # 普通提问
+        "这次红牛指 Racing Bulls 还是 Red Bull Racing",  # 选择问
+        "这次红牛指的不是 Racing Bulls",                  # 否定
+        "这次红牛的指代是 Racing Bulls",                  # 结构不明确
+        "这次把摩纳哥轮次改成 8",                         # 比赛事实，不因一句话改写
+        "这次红牛指 Racing Bulls 吗？",                   # 追问
+        "不要永久记住红牛指 Racing Bulls",                # 拒绝保存
+        "这次红牛指 Racing Bulls，以后都这样",             # 永久与临时混在一起
+        "这次红牛指 Red Bull Racing 的二队",              # 值带修饰语
+    ):
+        check(f"不给本轮指令：{prompt}", pairs(prompt) == [], str(pairs(prompt)))
+
+    text = correction_intake.render_turn_directive("这次红牛指 Racing Bulls。红牛是哪支车队？")
+    check("指令写明仅本次有效", "仅本次有效" in text and "「红牛」指 Racing Bulls" in text, text)
+    check("没有指代时返回空串", correction_intake.render_turn_directive("什么是 DRS？") == "")
+    check("重复的只留一次",
+          pairs("这次红牛指 Racing Bulls。这次红牛指 Racing Bulls") == [("红牛", "Racing Bulls")])
+
+
+def test_turn_directives_reach_agents():
+    print("test_turn_directives_reach_agents")
+    owner = "client_turn_directive"
+    contexts: list[dict] = []
+
+    class _Capture:
+        async def run(self, context, event_queue=None, force_first_tool_call=None):
+            contexts.append(context)
+            return AgentOutput(agent_name="race_context", data={}, raw_text="ok", tool_evidence=[])
+
+    async def fake_route(prompt, history=None, **kwargs):
+        return Intent(mode="quick_question")
+
+    def run_once(prompt):
+        contexts.clear()
+        original = (orch.route_intent, orch.AGENT_FACTORIES)
+        orch.route_intent = fake_route
+        orch.AGENT_FACTORIES = {"race_context": lambda: _Capture()}
+        try:
+            async def run():
+                async for _ in orch.handle_prompt(prompt, [], MemoryManager(),
+                                                  owner_id=owner, session_id="sess_turn"):
+                    pass
+
+            asyncio.run(run())
+        finally:
+            orch.route_intent, orch.AGENT_FACTORIES = original
+        return contexts[0] if contexts else {}
+
+    _chat("以后我说红牛，指的是 Red Bull Racing", owner_id=owner, session_id="sess_save")
+    saved = [r["value"] for r in store.list_memories(owner)]
+    check("先存一条长期指代", saved == ["Red Bull Racing"], str(saved))
+
+    ctx = run_once("这次红牛指 Racing Bulls。红牛是哪支车队？")
+    directives = ctx.get("turn_directives", "")
+    check("本轮指代作为独立字段传给 Agent", "Racing Bulls" in directives, str(ctx))
+    check("冲突的长期值不注入", "Red Bull Racing" not in ctx.get("memory_block", ""), str(ctx))
+    check("本轮指代不落库", [r["value"] for r in store.list_memories(owner)] == ["Red Bull Racing"])
+
+    message = BaseAgent._build_user_message(None, {"task": "任务", "prompt": "问题",
+                                                  "turn_directives": directives})
+    check("Agent 消息里出现本轮指代", "Racing Bulls" in message, message)
+    check("没有指代时不出现该段落",
+          "本轮用户明确指定" not in BaseAgent._build_user_message(None, {"task": "任务", "prompt": "问题"}))
+
+    # 普通提问：覆盖判断换成替身（不排除任何记录），免得测试真的去调模型
+    original_decide = override_filter.decide_excluded
+
+    async def keep_all(prompt, records):
+        return set()
+
+    override_filter.decide_excluded = keep_all
+    try:
+        ctx = run_once("红牛是哪支车队？")
+    finally:
+        override_filter.decide_excluded = original_decide
+    check("普通提问不带指代指令", ctx.get("turn_directives", "") == "", str(ctx))
+    check("普通提问照常注入长期记忆", "Red Bull Racing" in ctx.get("memory_block", ""), str(ctx))
+
+    original_env = os.environ.get("F1_MEMORY_LONG_TERM")
+    os.environ["F1_MEMORY_LONG_TERM"] = "off"
+    try:
+        ctx = run_once("这次红牛指 Racing Bulls。红牛是哪支车队？")
+    finally:
+        if original_env is None:
+            os.environ.pop("F1_MEMORY_LONG_TERM", None)
+        else:
+            os.environ["F1_MEMORY_LONG_TERM"] = original_env
+    check("开关关闭时同样给出本轮指代", "Racing Bulls" in ctx.get("turn_directives", ""), str(ctx))
+    check("开关关闭时不注入长期记忆", ctx.get("memory_block", "") == "", str(ctx))
+
+
 TESTS = (
     test_rule_detection,
     test_model_fallback,
@@ -634,6 +748,8 @@ TESTS = (
     test_negated_single_turn_is_never_saved,
     test_negated_replies_cancel_pending,
     test_explicit_and_temporary_replies_still_work,
+    test_turn_directives,
+    test_turn_directives_reach_agents,
 )
 
 

@@ -11,6 +11,10 @@ M1-4h：明确拒绝保存的话（「不要记住…」「别记…」「取消
 不带问号的普通提问（「这次红牛打算几停」「这次红牛指的是哪支车队」）不进纠正识别；
 实体抽取去掉「以后我说的」「2026 年」这类前缀，肯定例存成「红牛」。
 
+M1-5b：本轮明确指定的临时指代（「这次红牛指 Racing Bulls」）单独抽出来给 Agent 当指令——
+检索侧排除冲突的长期偏好后，真实模型仍会按通常叫法作答并反过来纠正用户。
+只用规则、只读当前这句话，不调模型、不读写长期记忆。
+
 只做识别，不写库；写入仍走 write_guard.submit_correction。
 """
 
@@ -376,3 +380,99 @@ async def detect(prompt: str) -> Correction | None:
     if not looks_like_correction(prompt):
         return None
     return await detect_by_model(prompt)
+
+
+# ---- 本轮明确指定的临时指代（M1-5b）----
+# 用户在这一轮明确说「这次 X 指 Y」时，回答必须按 Y 理解。检索侧已经排除了冲突的长期偏好
+# （override_filter），但真实模型仍会按通常叫法作答并反过来纠正用户，还需要一句明确指令。
+# 这里只用规则、只读当前这句话：不调模型、不读写长期记忆，与长期记忆开关无关。
+# 只认「X 指 / 代表 / 理解为 Y」这类指代说法，且实体和值都必须是名字样的短词：
+# 随口一句「这次把轮次改成 8」不能变成指令，比赛事实仍由工具核验。
+
+_TURN_SENTENCE_SPLIT = re.compile(r"[。；;？！?!\n]+")
+_TURN_PART_SPLIT = re.compile(r"[，,]+")
+_TURN_ASSIGN_RE = re.compile(
+    r"(?P<entity>[^，。；,;、？！?!]{1,20}?)\s*[，,]?\s*"
+    r"(?:指代|指的是|是指|指(?!定|令|标|数|责|望|导|出|示|挥|派|南|针|向|点|明|正|使|引)|"
+    r"代表|理解为|当作)\s*"
+    r"(?P<value>[^，。；,;、？！?!]{1,40})"
+)
+_TURN_ASSIGN_VERBS = ("指代", "指的是", "是指", "指", "代表", "理解为", "当作")
+# 出现这些词的实体或值更像可核验的比赛事实（轮次、积分、圈速……），不当成指代
+_TURN_FACT_WORDS = (
+    "轮次", "积分", "圈速", "名次", "位置", "成绩", "时间", "长度", "距离", "赛季", "年份",
+    "第", "站", "圈", "分", "秒",
+)
+# 值里出现这些词说明不是一次明确的指定：选择问、修饰语、语气词
+_TURN_VALUE_REJECT = ("的", "还是", "或者", "呢", "吧", "啊")
+_TURN_VALUE_BAD_PREFIX = ("是", "叫", "为", "不", "没", "并非")
+
+_TURN_DIRECTIVE_HEADER = "## 本轮用户明确指定的指代（仅本次有效）"
+
+
+def _has_turn_markers(text: str) -> bool:
+    """这句话里有没有提问词或分析请求词。"""
+    return (any(m in text for m in _QUESTION_MARKERS)
+            or any(m in text for m in _ANALYSIS_MARKERS))
+
+
+def _is_name_like(text: str, limit: int) -> bool:
+    """看起来像名字：长度有限、没有数字、没有事实类词。"""
+    if not text or len(text) > limit or re.search(r"[0-9０-９]", text):
+        return False
+    return not any(word in text for word in _TURN_FACT_WORDS)
+
+
+def _usable_turn_pair(entity: str, value: str) -> bool:
+    if not _is_name_like(entity, 12) or "的" in entity:
+        return False
+    if not _is_name_like(value, 40):
+        return False
+    if value.startswith(_TURN_VALUE_BAD_PREFIX) or any(w in value for w in _TURN_VALUE_REJECT):
+        return False
+    # 一句话里塞了两个指代时，值会连带吞下后面的部分：宁可不给指令
+    return not any(verb in value for verb in _TURN_ASSIGN_VERBS)
+
+
+def _turn_candidates(sentence: str) -> list[str]:
+    """整句没有提问或分析词就整句看；混在一起（「这次红牛指 X，红牛是谁？」）按逗号切开。"""
+    text = (sentence or "").strip()
+    if not text:
+        return []
+    if not _has_turn_markers(text):
+        return [text]
+    return [part.strip() for part in _TURN_PART_SPLIT.split(text) if part.strip()]
+
+
+def temporary_assignments(prompt: str) -> list[dict]:
+    """本轮明确给出的临时指代：按出现顺序返回 [{entity, value}]，重复的只留一次。"""
+    found: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for sentence in _TURN_SENTENCE_SPLIT.split(prompt or ""):
+        for part in _turn_candidates(sentence):
+            if _has_turn_markers(part) or is_refusal(part) or _intent_of(part) != TEMPORARY:
+                continue
+            for match in _TURN_ASSIGN_RE.finditer(part):
+                entity = _strip_prefixes(match.group("entity"))
+                value = match.group("value").strip()
+                if not _usable_turn_pair(entity, value):
+                    continue
+                key = (entity.casefold(), value.casefold())
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append({"entity": entity, "value": value})
+    return found
+
+
+def render_turn_directive(prompt: str) -> str:
+    """给 Agent 的本轮指代指令；这句话没有明确指定时返回空串。"""
+    items = temporary_assignments(prompt)
+    if not items:
+        return ""
+    lines = "\n".join(f"- 「{item['entity']}」指 {item['value']}" for item in items)
+    return (
+        f"{_TURN_DIRECTIVE_HEADER}\n"
+        "用户在当前这句话里明确指定了下面的指代，回答时必须照此理解，不要按通常叫法纠正用户。\n"
+        f"{lines}"
+    )

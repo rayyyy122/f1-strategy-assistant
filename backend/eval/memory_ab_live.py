@@ -50,6 +50,7 @@ class Scenario:
     expected_off: bool     # 关闭记忆时的基线预期
     block_contains: str = ""   # 核对那一轮的注入块里应出现的值
     block_absent: str = ""     # 核对那一轮的注入块里不应出现的值
+    directive_contains: str = ""   # 核对那一轮应出现的本轮指代指令（M1-5b）
     revoke_before_check: bool = False
 
 
@@ -88,6 +89,7 @@ SCENARIOS = (
         expected_on=True,
         expected_off=True,
         block_absent="Red Bull Racing",
+        directive_contains="Racing Bulls",
     ),
     Scenario(
         id="irrelevant_question",
@@ -129,6 +131,7 @@ class _RecordingAgent:
 
     async def run(self, context, event_queue=None, force_first_tool_call=None):
         self.sink.setdefault("blocks", []).append(context.get("memory_block", "") or "")
+        self.sink.setdefault("directives", []).append(context.get("turn_directives", "") or "")
         return await self.inner.run(context, event_queue, force_first_tool_call=force_first_tool_call)
 
 
@@ -188,12 +191,14 @@ async def _turn(prompt: str, session_id: str, timeout_s: float) -> dict:
 
     answer = "".join(str(e.get("delta", "")) for e in events if e.get("type") == "agent_text")
     block = next((b for b in sink.get("blocks", []) if b), "")
+    directive = next((d for d in sink.get("directives", []) if d), "")
     return {
         "prompt": prompt,
         "session": session_id,
         "route": routed.get("intent"),
         "agents": [e.get("agent") for e in events if e.get("type") == "agent_start"],
         "block": block,
+        "directive": directive,
         "answer": answer,
         "tokens": {
             "input": token_tracker.total_input - before[0],
@@ -287,6 +292,8 @@ def _public_turn(record: dict) -> dict:
         "agents": record["agents"],
         "block_injected": bool(record["block"]),
         "block_excerpt": record["block"][:300],
+        "directive_injected": bool(record.get("directive", "")),
+        "directive_excerpt": record.get("directive", "")[:300],
         "answer_excerpt": record["answer"][:800],
         "tokens": record["tokens"],
         "latency_s": record["latency_s"],
@@ -326,6 +333,15 @@ def run_scenario(scenario: Scenario, enabled: bool, turn_timeout: float = 240.0)
                 hit = block == ""
             retrieval = {"expected": expected_block, "block_injected": bool(block), "hit": hit}
 
+            directive: dict = {}
+            if scenario.directive_contains:
+                text = record.get("directive", "")
+                directive = {
+                    "expected": f"包含「{scenario.directive_contains}」",
+                    "injected": bool(text),
+                    "hit": scenario.directive_contains in text,
+                }
+
             expected = scenario.expected_on if enabled else scenario.expected_off
             if record["error"] or not record["answer"].strip():
                 verdict = {"verdict": None, "reason": "", "error": "这一轮没有可核对的回答",
@@ -349,6 +365,7 @@ def run_scenario(scenario: Scenario, enabled: bool, turn_timeout: float = 240.0)
             "enabled": enabled,
             "turns": [_public_turn(t) for t in turns],
             "retrieval": retrieval,
+            "directive": directive,
             "check": check,
             "tokens": {
                 "input": sum(t["tokens"]["input"] for t in chat_turns),
@@ -392,6 +409,7 @@ def run_live(*, arms=("off", "on"), only=None, turn_timeout: float = 240.0) -> d
             row[arm] = None if case is None else {
                 "block_injected": case["retrieval"].get("block_injected"),
                 "retrieval_hit": case["retrieval"].get("hit"),
+                "directive_hit": case["directive"].get("hit"),
                 "answer_correct": case["check"].get("answer_correct"),
                 "failed": case["failed"],
             }

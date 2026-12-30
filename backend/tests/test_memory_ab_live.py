@@ -9,6 +9,7 @@ import os
 import sys
 
 from backend.eval import memory_ab_live as live
+from backend.memory import correction_intake
 from backend.memory import long_term_store as store
 
 FAILURES: list[str] = []
@@ -60,9 +61,12 @@ def test_recording_agent_delegates():
     inner = _Inner()
     sink: dict = {}
     agent = live._RecordingAgent(inner, sink)
-    result = asyncio.run(agent.run({"memory_block": "块", "task": "t"}, None, force_first_tool_call=True))
+    result = asyncio.run(agent.run(
+        {"memory_block": "块", "turn_directives": "指令", "task": "t"}, None, force_first_tool_call=True
+    ))
     check("原样委托", result == "done" and inner.calls[0][2] is True, str(inner.calls))
     check("记录注入块", sink["blocks"] == ["块"], str(sink))
+    check("记录本轮指代指令", sink["directives"] == ["指令"], str(sink))
 
 
 def test_isolated_restores_environment():
@@ -87,11 +91,13 @@ def test_isolated_restores_environment():
 
 def _fake_turn(prompt, session, timeout):
     block = ""
+    directive = ""
     if "哪支车队" in prompt and "Racing Bulls" in prompt:   # 临时覆盖的核对轮：长期值仍在注入块里
         block = "## 用户长期记忆\n- 「红牛」的指代 = Red Bull Racing"
+        directive = "## 本轮用户明确指定的指代（仅本次有效）\n- 「红牛」指 Racing Bulls"
     return {
         "prompt": prompt, "session": session, "route": {"mode": "quick_question"},
-        "agents": ["race_context"], "block": block, "answer": "回答",
+        "agents": ["race_context"], "block": block, "directive": directive, "answer": "回答",
         "tokens": {"input": 10, "output": 5}, "latency_s": 1.0, "error": None,
     }
 
@@ -131,6 +137,10 @@ def test_run_scenario_bookkeeping():
     check("临时覆盖：长期值仍在注入块里就不算命中",
           overridden["retrieval"]["hit"] is False and overridden["retrieval"]["block_injected"] is True,
           str(overridden["retrieval"]))
+    check("临时覆盖：本轮指代指令命中",
+          overridden["directive"]["hit"] is True and overridden["directive"]["injected"] is True,
+          str(overridden["directive"]))
+    check("不要求指代指令的场景不核对", on["directive"] == {}, str(on["directive"]))
     check("token 与耗时汇总",
           on["tokens"]["input"] == 20 and on["tokens"]["judge_input"] == 3 and on["latency_s"] == 2.0,
           str(on["tokens"]))
@@ -140,12 +150,24 @@ def test_run_scenario_bookkeeping():
     check("两臂都有结果", set(report["arms"]) == {"off", "on"}, str(report["arms"].keys()))
 
 
+def test_temporary_override_scenario_gets_directive():
+    print("test_temporary_override_scenario_gets_directive")
+    scenario = next(s for s in live.SCENARIOS if s.id == "temporary_override")
+    check("临时覆盖场景要求本轮指代指令", bool(scenario.directive_contains), str(scenario))
+    directive = correction_intake.render_turn_directive(scenario.turns[-1].prompt)
+    check("核对轮确实产出指代指令", scenario.directive_contains in directive, directive)
+    for other in live.SCENARIOS:
+        if other.id != "temporary_override":
+            check(f"{other.id}：不要求指代指令", other.directive_contains == "")
+
+
 TESTS = (
     test_scenarios_cover_required_topics,
     test_parse_verdict,
     test_recording_agent_delegates,
     test_isolated_restores_environment,
     test_run_scenario_bookkeeping,
+    test_temporary_override_scenario_gets_directive,
 )
 
 

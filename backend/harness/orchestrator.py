@@ -729,6 +729,21 @@ async def _memory_block(lookup, **kwargs) -> str:
         return ""
 
 
+def _turn_directives(prompt: str) -> str:
+    """本轮明确指定的临时指代（M1-5b），作为独立字段传给 Agent。
+
+    纯规则、只读当前这句话：不调模型、不读写长期记忆，所以长期记忆开关关闭时同样生效。
+    不并入长期记忆注入块——注入块仍只装长期记忆，「关闭时不注入」的口径不变。
+    """
+    from ..memory import correction_intake
+
+    try:
+        return correction_intake.render_turn_directive(prompt)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"本轮指代识别失败，按普通对话处理: {e}")
+        return ""
+
+
 async def _run_intake_then_pre_race(
     intent: Intent,
     prompt: str,
@@ -760,6 +775,7 @@ async def _run_intake_then_pre_race(
             "round": intent.round,
         },
         "memory_block": intake_block,
+        "turn_directives": _turn_directives(prompt),
     }
     intake_output = await intake_agent.run(intake_context, None, force_first_tool_call=False)
     yield {"type": "agent_complete", "agent": "intake", "output": intake_output.data}
@@ -844,6 +860,7 @@ async def _run_pre_race(
         memory_lookup, mode="pre_race", extra_text=_intent_text(intent),
         season=intent.season, round_num=intent.round,
     )
+    turn_directives = _turn_directives(prompt)
 
     # Step 2: Race Context (先跑，为后续 Agent 提供上下文)
     yield {"type": "agent_start", "agent": "race_context", "intermediate": True}
@@ -865,6 +882,7 @@ async def _run_pre_race(
         "prompt": prompt,
         "target": {"team": intent.team, "driver": intent.driver},
         "memory_block": memory_block,
+        "turn_directives": turn_directives,
     }
     rc_output = await race_agent.run(race_context, event_queue, force_first_tool_call=True)
     memory.working.set_agent_output("race_context", rc_output)
@@ -885,6 +903,7 @@ async def _run_pre_race(
         "prompt": prompt,
         "target": {"team": intent.team, "driver": intent.driver},
         "memory_block": memory_block,
+        "turn_directives": turn_directives,
     }
 
     tire_task = tire_agent.run(context_for_parallel, event_queue)
@@ -918,6 +937,7 @@ async def _run_pre_race(
         "prompt": prompt,
         "target": {"team": intent.team, "driver": intent.driver},
         "memory_block": memory_block,
+        "turn_directives": turn_directives,
     }
     synth_output = await synth_agent.run(synth_context, event_queue)
     memory.working.set_agent_output("synthesis", synth_output)
@@ -1150,7 +1170,8 @@ async def _run_post_race(intent, prompt, event_queue, memory, *, memory_lookup=N
         memory_lookup, mode="post_race", extra_text=_intent_text(intent),
         season=season, round_num=round_num,
     )
-    summary_context = {"task": task, "prompt": prompt, "memory_block": memory_block}
+    summary_context = {"task": task, "prompt": prompt, "memory_block": memory_block,
+                       "turn_directives": _turn_directives(prompt)}
     summary_output = await summary_agent.run(summary_context, event_queue)
     # 复盘总结不写进工作记忆的 agent_outputs：否则后续追问会把复盘文字当成上一轮的策略分析
     yield {"type": "agent_complete", "agent": "synthesis", "output": summary_output.data}
@@ -1332,6 +1353,7 @@ async def _run_follow_up(intent, prompt, event_queue, memory, *, memory_lookup=N
         "upstream_outputs": upstream,
         "prompt": prompt,
         "memory_block": memory_block,
+        "turn_directives": _turn_directives(prompt),
     }
     synth_output = await synth_agent.run(synth_context, event_queue)
     memory.working.set_agent_output("synthesis", synth_output)
@@ -1396,7 +1418,8 @@ async def _run_quick(
     memory_block = await _memory_block(
         memory_lookup, mode=mode, season=season, round_num=round_num,
     )
-    context = {"task": task, "prompt": prompt, "history": history or [], "memory_block": memory_block}
+    context = {"task": task, "prompt": prompt, "history": history or [], "memory_block": memory_block,
+               "turn_directives": _turn_directives(prompt)}
     output = await agent.run(context, event_queue, force_first_tool_call=force_tool)
     # 快问答案不写进工作记忆的 agent_outputs：否则会覆盖上一轮赛前分析的上游输出，
     # 让随后的追问拿问答文字当比赛分析用。答案本身已持久化在会话消息里。

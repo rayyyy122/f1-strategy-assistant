@@ -385,6 +385,11 @@ class BaseAgent:
             if ci_lines:
                 parts.append("## 已知字段（来自 router 提取）\n" + "\n".join(ci_lines))
 
+        # 本轮用户明确指定的临时指代（M1-5b）：优先于长期记忆与通常叫法
+        directives = context.get("turn_directives")
+        if directives:
+            parts.append(str(directives))
+
         # 用户长期记忆（M1-3 检索与注入）：附带来源与日期，块内已声明当前说法优先
         block = context.get("memory_block")
         if block:
